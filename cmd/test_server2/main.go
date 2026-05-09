@@ -31,15 +31,15 @@ func main() {
 	} else {
 		data := string(buf[:n])
 		fmt.Printf("收到 (%d bytes): %s\n", n, data)
-		
+
 		for i := 0; i < n; i++ {
 			if data[i] == '!' {
 				packet := data[:i+1]
 				fmt.Println("Packet:", packet)
-				
+
 				if len(packet) > 1 && packet[0] == '#' {
 					code := int(packet[1] - '0')
-					encoded := packet[2:len(packet)-1]
+					encoded := packet[2 : len(packet)-1]
 					raw := decode6Bit(encoded)
 					fmt.Printf("解码 (code=%d, %d bytes): %x\n", code, len(raw), raw)
 					if len(raw) >= 12 {

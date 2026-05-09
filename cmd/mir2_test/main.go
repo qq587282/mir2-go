@@ -442,7 +442,7 @@ func processLoginSrvResponse(conn net.Conn, timeoutSec int) {
 				if strings.HasPrefix(packet, "#") && len(packet) > 2 {
 					slashIdx := strings.Index(packet[1:], "/")
 					if slashIdx > 0 {
-						sessionIDStr := packet[1:slashIdx+1]
+						sessionIDStr := packet[1 : slashIdx+1]
 						fmt.Sscanf(sessionIDStr, "%d", &loginSrvSessionID)
 						fmt.Printf("  Session ID: %d\n", loginSrvSessionID)
 						encoded := packet[slashIdx+2 : len(packet)-1]

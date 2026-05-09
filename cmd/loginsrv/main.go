@@ -25,18 +25,18 @@ var (
 )
 
 type UserInfo struct {
-	sessionID   int
-	account     string
-	serverName  string
-	selServer   bool
-	sockIndex   string
-	remoteIP    string
-	conn        net.Conn
+	sessionID  int
+	account    string
+	serverName string
+	selServer  bool
+	sockIndex  string
+	remoteIP   string
+	conn       net.Conn
 }
 
 var (
-	userList    = make(map[int]*UserInfo)
-	userCount   int
+	userList  = make(map[int]*UserInfo)
+	userCount int
 )
 
 func init() {
@@ -191,11 +191,11 @@ func handleNewConnection(conn net.Conn, data string) {
 	}
 
 	user := &UserInfo{
-		sessionID:  sessionID,
-		sockIndex:  fmt.Sprintf("%d", sessionID),
-		remoteIP:   remoteIP,
-		conn:       conn,
-		selServer:  false,
+		sessionID: sessionID,
+		sockIndex: fmt.Sprintf("%d", sessionID),
+		remoteIP:  remoteIP,
+		conn:      conn,
+		selServer: false,
 	}
 	userList[sessionID] = user
 
@@ -468,7 +468,7 @@ func sendSessionToM2Server(account string, sessionID int, serverName string) {
 	copy(data[6:], []byte(msg))
 
 	logger.Info("Sending SS_OPENSESSION to M2Server", zap.ByteString("data", data), zap.String("msg", msg))
-	
+
 	_, err := m2Conn.Write(data)
 	if err != nil {
 		logger.Error("Failed to send session to M2Server", zap.Error(err))

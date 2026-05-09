@@ -45,9 +45,11 @@ type TEventManager struct {
 
 var DefaultEventManager *TEventManager
 
-func init() {
-	DefaultEventManager = NewEventManager()
-	go DefaultEventManager.ProcessLoop()
+func InitEventManager() {
+	if DefaultEventManager == nil {
+		DefaultEventManager = NewEventManager()
+		go DefaultEventManager.ProcessLoop()
+	}
 }
 
 func NewEventManager() *TEventManager {

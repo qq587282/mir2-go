@@ -103,7 +103,7 @@ func onConnect(sess *network.GateSession) {
 		zap.Int32("session", sess.SessionID),
 		zap.String("m2Addr", m2Addr),
 	)
-	
+
 	go func() {
 		connectM2ForClient(sess, cs)
 		logger.Info("M2Server goroutine completed",
@@ -118,7 +118,7 @@ func connectM2ForClient(sess *network.GateSession, cs *ClientSession) {
 			zap.Int32("session", sess.SessionID),
 			zap.String("addr", m2Addr),
 		)
-		conn, err := net.DialTimeout("tcp", m2Addr, 10 * time.Second)
+		conn, err := net.DialTimeout("tcp", m2Addr, 10*time.Second)
 		if err != nil {
 			logger.Warn("M2Server connection failed",
 				zap.Int32("session", sess.SessionID),
@@ -131,7 +131,7 @@ func connectM2ForClient(sess *network.GateSession, cs *ClientSession) {
 		sessionsMutex.Lock()
 		cs.m2Conn = conn
 		sessionsMutex.Unlock()
-		
+
 		logger.Info("Connected to M2Server",
 			zap.Int32("session", sess.SessionID),
 		)
@@ -147,7 +147,7 @@ func sendGM_OPEN(sess *network.GateSession, conn net.Conn) {
 	if idx := strings.Index(ipAddr, ":"); idx != -1 {
 		ipAddr = ipAddr[:idx]
 	}
-	
+
 	addrData := []byte(ipAddr)
 	addrLen := len(addrData) + 1
 
@@ -165,7 +165,7 @@ func sendGM_OPEN(sess *network.GateSession, conn net.Conn) {
 	copy(packet, headerData)
 	copy(packet[len(headerData):], addrData)
 
-	fmt.Printf("!!! Session %d: Sending GM_OPEN to M2Server, len=%d, header=%x, ip=%s !!!\n", 
+	fmt.Printf("!!! Session %d: Sending GM_OPEN to M2Server, len=%d, header=%x, ip=%s !!!\n",
 		sess.SessionID, len(packet), headerData, ipAddr)
 
 	_, err := conn.Write(packet)
@@ -180,7 +180,7 @@ func sendGM_OPEN(sess *network.GateSession, conn net.Conn) {
 func forwardM2ToClient(sess *network.GateSession, conn net.Conn) {
 	buf := make([]byte, 8192)
 	partialData := make([]byte, 0)
-	
+
 	for {
 		n, err := conn.Read(buf)
 		if err != nil {
@@ -195,22 +195,22 @@ func forwardM2ToClient(sess *network.GateSession, conn net.Conn) {
 		fmt.Printf("!!! Session %d: received %d bytes from M2Server: %x !!!\n", sess.SessionID, n, buf[:n])
 
 		partialData = append(partialData, buf[:n]...)
-		
+
 		for len(partialData) >= 6 {
 			if binary.LittleEndian.Uint32(partialData[0:4]) == protocol.RUNGATECODE {
 				msgLen := binary.LittleEndian.Uint16(partialData[4:6])
 				totalLen := 6 + int(msgLen)
-				
+
 				if len(partialData) < totalLen {
 					break
 				}
-				
+
 				clientData := partialData[6:totalLen]
 				encoded := encode6Bit(clientData)
 				packet := fmt.Sprintf("#1%s!", encoded)
 				fmt.Printf("!!! Session %d: forwarding to client: %s !!!\n", sess.SessionID, packet)
 				sess.Send([]byte(packet))
-				
+
 				partialData = partialData[totalLen:]
 			} else {
 				partialData = partialData[1:]
@@ -358,7 +358,7 @@ func decode6Bit(s string) []byte {
 			buffer &= (1 << bits) - 1
 		}
 	}
-	
+
 	fmt.Printf("    decode6Bit: input_len=%d, output_len=%d, output=%x\n", len(s), len(result), result)
 	return result
 }

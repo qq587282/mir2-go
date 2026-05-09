@@ -119,9 +119,56 @@ func testSpell(conn net.Conn) {
 }
 
 func testPickUp(conn net.Conn) {
-	fmt.Println("\n[8] 拾取 (CM_PICKUP 3018)...")
-	sendGameMsg(conn, 3018, 0, 0)
+	fmt.Println("\n[8] 测试拾取物品...")
+
+	// 发送 @drop 命令生成测试物品
+	fmt.Println("    -> 发送 @drop 命令...")
+	sendSayMsg(conn, "@drop")
+	time.Sleep(1 * time.Second)
 	recvResponse(conn)
+
+	// 发送拾取请求
+	fmt.Println("    -> 发送拾取请求 (CM_PICKUP)...")
+	sendGameMsg(conn, 3018, 0, 0)
+	time.Sleep(500 * time.Millisecond)
+
+	// 接收拾取响应
+	conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	buf := make([]byte, 4096)
+	n, err := conn.Read(buf)
+	if err != nil || n == 0 {
+		fmt.Println("    无响应")
+		return
+	}
+
+	decoded := decodePacket(buf[:n])
+	if decoded == nil || len(decoded) < 6 {
+		fmt.Printf("    原始: %d bytes\n", n)
+		return
+	}
+
+	ident := binary.LittleEndian.Uint16(decoded[4:6])
+	recog := binary.LittleEndian.Uint32(decoded[0:4])
+	fmt.Printf("    ID=%d, Recog=%d\n", ident, recog)
+
+	if ident == 200 { // SM_ADDITEM
+		fmt.Println("    -> 拾取成功 (SM_ADDITEM)")
+	} else if ident == 201 { // SM_BAGITEMS
+		fmt.Println("    -> 背包更新 (SM_BAGITEMS)")
+	} else {
+		fmt.Println("    -> 未知响应")
+	}
+}
+
+func sendSayMsg(conn net.Conn, msg string) {
+	msgBytes := []byte(msg)
+	packet := make([]byte, 14+len(msgBytes))
+	binary.LittleEndian.PutUint32(packet[0:4], 0)
+	binary.LittleEndian.PutUint16(packet[4:6], 3030) // CM_SAY
+	binary.LittleEndian.PutUint16(packet[10:12], uint16(len(msgBytes)))
+	copy(packet[14:], msgBytes)
+	encoded := encode6Bit(packet)
+	conn.Write([]byte("#1" + encoded + "!"))
 }
 
 func sendGameMsg(conn net.Conn, ident, x, y int) {

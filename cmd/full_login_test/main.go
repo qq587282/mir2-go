@@ -28,13 +28,13 @@ func main() {
 	recvAll(loginConn)
 
 	time.Sleep(200 * time.Millisecond)
-	sendLoginFormat(loginConn, "D0/#0<<<<<B1<<<<<<<1!")  // SelectServer
+	sendLoginFormat(loginConn, "D0/#0<<<<<B1<<<<<<<1!") // SelectServer
 	fmt.Println("发送: 选择服务器")
 	time.Sleep(200 * time.Millisecond)
 	recvAll(loginConn)
 
 	time.Sleep(200 * time.Millisecond)
-	sendLoginFormat(loginConn, "D0/#0<<<<<I@C<<<<<=X<YBQoYCQoUSDmH_HkXBAoXsYkXbLmH_H!")  // Login
+	sendLoginFormat(loginConn, "D0/#0<<<<<I@C<<<<<=X<YBQoYCQoUSDmH_HkXBAoXsYkXbLmH_H!") // Login
 	fmt.Println("发送: 登录")
 	time.Sleep(200 * time.Millisecond)
 	recvAll(loginConn)
@@ -44,7 +44,7 @@ func main() {
 
 	// 阶段2: 通过RunGate连接M2Server
 	fmt.Println("\n=== 阶段2: 通过RunGate连接M2Server ===")
-	
+
 	rgConn := connectServer("127.0.0.1", 7000)
 	if rgConn == nil {
 		return
@@ -66,7 +66,7 @@ func main() {
 		data := buf[:n]
 		fmt.Printf("收到 %d 字节: %x\n", n, data)
 		if n > 20 {
-			msg := decode6Bit(string(data[1:len(data)-1]))
+			msg := decode6Bit(string(data[1 : len(data)-1]))
 			if len(msg) >= 14 {
 				ident := binary.LittleEndian.Uint16(msg[4:6])
 				recog := int32(binary.LittleEndian.Uint32(msg[0:4]))

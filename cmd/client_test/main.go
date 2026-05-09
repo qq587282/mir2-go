@@ -29,7 +29,7 @@ func main() {
 	fmt.Println("\n--- 建立连接: 发送 %N<session>/<IP>$ ---")
 	sendNewConnection(loginConn, "127.0.0.1")
 	response := recvAndPrint(loginConn)
-	
+
 	// 从响应中获取服务器分配的sessionID
 	if response != "" {
 		sessionID, _ = strconv.Atoi(response)
@@ -55,20 +55,20 @@ func main() {
 
 	loginConn.Close()
 
-	// === 阶段2: 游戏服务器 (直接连接 M2Server 16000) ===
+	// === 阶段2: 游戏服务器 (通过 RunGate 连接) ===
 	fmt.Println("\n========================================")
-	fmt.Println("阶段2: 连接游戏服务器 (16000 M2Server - 直接连接)")
+	fmt.Println("阶段2: 连接 RunGate (7200) -> M2Server")
 	fmt.Println("========================================")
 
-	gameConn := connectServer("127.0.0.1", 16000)
+	gameConn := connectServer("127.0.0.1", 7200)
 	if gameConn == nil {
-		fmt.Println("M2Server未运行，跳过游戏测试")
-		fmt.Println("\n提示: 请先启动 m2server")
+		fmt.Println("RunGate未运行，跳过游戏测试")
+		fmt.Println("\n提示: 请先启动 rungate")
 		return
 	}
 	defer gameConn.Close()
 
-	fmt.Println("直接连接 M2Server 开始测试")
+	fmt.Println("通过 RunGate 连接 M2Server")
 
 	// 4. 角色查询
 	fmt.Println("\n--- 测试4: 角色查询 (CM_QUERYCHR 100) ---")
@@ -181,10 +181,10 @@ func sendQueryServer(conn net.Conn, sessionID int) {
 	encoded := encode6Bit(msg)
 	packet := fmt.Sprintf("#%d%s!", sessionID, encoded)
 	fullPacket := fmt.Sprintf("%%%d/%s$", sessionID, packet)
-	
+
 	fmt.Printf("发送: CM_QUERYSERVERNAME (107), sessionID=%d\n", sessionID)
 	fmt.Printf("  完整包: '%s'\n", fullPacket)
-	
+
 	n, err := conn.Write([]byte(fullPacket))
 	fmt.Printf("  写入 %d 字节\n", n)
 	if err != nil {
@@ -197,20 +197,20 @@ func sendLogin(conn net.Conn, sessionID int, account, password string) {
 	data := encodeString(body)
 
 	msg := make([]byte, 12)
-	binary.LittleEndian.PutUint16(msg[4:6], 2001) // Ident = 2001
+	binary.LittleEndian.PutUint16(msg[4:6], 2001)                // Ident = 2001
 	binary.LittleEndian.PutUint16(msg[10:12], uint16(len(body))) // Series = body长度
 
 	encoded := encode6Bit(msg)
 	packet := fmt.Sprintf("#%d%s%s!", sessionID, encoded, data)
 	fullPacket := fmt.Sprintf("%%%d/%s$", sessionID, packet)
-	
+
 	fmt.Printf("发送: CM_IDPASSWORD (2001), account=%s\n", account)
 	fmt.Printf("  msg(12字节): %x\n", msg)
 	fmt.Printf("  body: %s\n", body)
 	fmt.Printf("  encoded(msg): %s\n", encoded)
 	fmt.Printf("  encoded(body): %s\n", data)
 	fmt.Printf("  完整包: '%s'\n", fullPacket)
-	
+
 	n, err := conn.Write([]byte(fullPacket))
 	fmt.Printf("  写入 %d 字节\n", n)
 	if err != nil {
@@ -228,10 +228,10 @@ func sendSelectServer(conn net.Conn, sessionID int, serverIndex int) {
 	encoded := encode6Bit(msg)
 	packet := fmt.Sprintf("#%d%s%s!", sessionID, encoded, body)
 	fullPacket := fmt.Sprintf("%%%d/%s$", sessionID, packet)
-	
+
 	fmt.Printf("发送: CM_SELECTSERVER (104), serverIndex=%d\n", serverIndex)
 	fmt.Printf("  完整包: '%s'\n", fullPacket)
-	
+
 	n, err := conn.Write([]byte(fullPacket))
 	fmt.Printf("  写入 %d 字节\n", n)
 	if err != nil {

@@ -42,7 +42,7 @@ var (
 	Sessions     map[int32]*SessionData
 	SessionsLock sync.RWMutex
 
-	SessionMap    map[int]string
+	SessionMap     map[int]string
 	SessionMapLock sync.RWMutex
 )
 
@@ -66,11 +66,11 @@ func main() {
 	}
 
 	MapMgr = gamemap.NewMapManager()
-	
+
 	loadDefaultMaps()
-	
+
 	event.InitEventManager()
-	
+
 	PlayerMgr = actor.NewPlayerManager()
 	Sessions = make(map[int32]*SessionData)
 	SessionMap = make(map[int]string)
@@ -261,7 +261,7 @@ func handleGM_OPEN(sess *network.GateSession, header *protocol.TMsgHeader, data 
 	userIdx := registerUser(sess.SessionID, ipAddr)
 
 	sendNewUserMsg(sess, header.Socket, uint16(header.GSocketIdx), userIdx+1)
-	
+
 	sendServerVersion(sess)
 }
 
@@ -302,12 +302,12 @@ var (
 )
 
 type UserEntry struct {
-	Socket      int32
-	IP          string
-	SessionID   int32
-	CharName    string
-	Account     string
-	LoginTime   time.Time
+	Socket    int32
+	IP        string
+	SessionID int32
+	CharName  string
+	Account   string
+	LoginTime time.Time
 }
 
 func handleMessage(sess *network.GateSession, ident, param, tag, series uint16, recog int32, body []byte) {
@@ -442,37 +442,37 @@ func sendTestCharInfo(sess *network.GateSession, account string) {
 }
 
 func sendCharInfo(sess *network.GateSession, char *db.Character) {
-	charStr := fmt.Sprintf("%s/%d/%d/%d/%d/", 
+	charStr := fmt.Sprintf("%s/%d/%d/%d/%d/",
 		char.Name, char.Job, char.Hair, char.Level, char.Gender)
-	
+
 	charData := []byte(charStr)
 	msg := make([]byte, 14+len(charData))
 	binary.LittleEndian.PutUint32(msg[0:4], 0)
 	binary.LittleEndian.PutUint16(msg[4:6], protocol.SM_QUERYCHR)
 	binary.LittleEndian.PutUint16(msg[12:14], uint16(len(charData)))
 	copy(msg[14:], charData)
-	
+
 	sess.Send(network.EncodePacket(msg))
 }
 
 func encodeString(s string) string {
 	result := make([]byte, 0, len(s)*2)
 	var buffer, bits int
-	
+
 	for i := 0; i < len(s); i++ {
 		buffer = (buffer << 8) | int(s[i])
 		bits += 8
-		
+
 		for bits >= 6 {
 			bits -= 6
 			result = append(result, byte((buffer>>bits)&0x3F+0x3C))
 		}
 	}
-	
+
 	if bits > 0 {
 		result = append(result, byte((buffer<<(6-bits))&0x3F+0x3C))
 	}
-	
+
 	return string(result)
 }
 
@@ -620,9 +620,9 @@ func handleSelChar(sess *network.GateSession, sd *SessionData, body []byte) {
 
 	logger.Info("Sending char base info")
 	sendCharBaseInfo(sess, player)
-	
+
 	sendMapInfo(sess, player)
-	
+
 	logger.Info("handleSelChar completed")
 }
 
@@ -729,6 +729,25 @@ func handleSay(sess *network.GateSession, sd *SessionData, msg string) {
 		return
 	}
 
+	if msg == "@drop" {
+		testItem := item.NewUserItem(0) // 木剑
+		if testItem != nil {
+			testItem.MakeIndex = item.DefaultItemManager.GetNextIndex()
+			drop := &item.ItemDrop{
+				Item:     testItem,
+				MapName:  sd.Player.MapName,
+				X:        sd.Player.X,
+				Y:        sd.Player.Y,
+				OwnerID:  sd.Player.ID,
+				CanPick:  true,
+			}
+			item.DefaultItemManager.AddItem(drop)
+			logger.Info("Test item dropped for player", zap.String("player", sd.Player.Name), zap.String("item", testItem.Name))
+			sendSystemMessage(sess, "已掉落测试物品: "+testItem.Name)
+		}
+		return
+	}
+
 	logger.Info("Player says",
 		zap.String("player", sd.Player.Name),
 		zap.String("message", msg),
@@ -743,6 +762,37 @@ func handlePickUp(sess *network.GateSession, sd *SessionData) {
 	}
 
 	logger.Debug("Player pick up", zap.String("player", sd.Player.Name))
+
+	m := MapMgr.GetMap(sd.Player.MapName)
+	if m == nil {
+		logger.Warn("Pick up: map is nil", zap.String("map", sd.Player.MapName))
+		return
+	}
+
+	items := item.DefaultItemManager.GetMapItems(sd.Player.MapName, sd.Player.X, sd.Player.Y)
+	if len(items) == 0 {
+		logger.Debug("Pick up: no items found nearby", zap.String("player", sd.Player.Name))
+		return
+	}
+
+	pickedItem := items[0]
+	sd.Player.Items = append(sd.Player.Items, pickedItem.Item)
+
+	item.DefaultItemManager.DelItem(pickedItem.MakeIndex)
+
+	logger.Info("Item picked up",
+		zap.String("player", sd.Player.Name),
+		zap.String("item", pickedItem.Item.Name),
+		zap.Int32("makeIndex", pickedItem.MakeIndex),
+	)
+
+	sendItemUpdate(sess, pickedItem.Item)
+}
+
+func sendItemUpdate(sess *network.GateSession, item *item.TUserItem) {
+	data := make([]byte, 14+4)
+	binary.LittleEndian.PutUint32(data[14:], uint32(item.MakeIndex))
+	sendPacket(sess, protocol.SM_ADDITEM, data)
 }
 
 func handleTakeOnItem(sess *network.GateSession, sd *SessionData, param uint16) {
@@ -981,7 +1031,7 @@ func sendMessage(sess *network.GateSession, ident uint16, param, tag, series uin
 		Series: series,
 		Recog:  recog,
 	}
-	
+
 	data := msg.Pack()
 	sess.Send(network.EncodePacket(data))
 }
@@ -1142,22 +1192,22 @@ func sendServerVersion(sess *network.GateSession) {
 
 	serverConfig := &protocol.TServerConfig{
 		BtShowClientItemStyle: 0,
-		BoAllowItemAddValue:  1,
-		BoAllowItemTime:      1,
-		BoAllowItemAddPoint:  1,
-		BoCheckSpeedHack:     0,
-		NGreenNumber:         20,
-		BoRUNHUMAN:          1,
-		BoRUNMON:            1,
-		BoRunNpc:            1,
-		BoChgSpeed:          1,
-		NFireDelayTime:       10000,
-		NKTZDelayTime:        10000,
-		NPKJDelayTime:        10000,
-		NSkill50DelayTime:    5000,
-		NZRJFDelayTime:       10000,
-		NMaxLevel:            999,
-		BoAllowPlayerAutoPot: 0,
+		BoAllowItemAddValue:   1,
+		BoAllowItemTime:       1,
+		BoAllowItemAddPoint:   1,
+		BoCheckSpeedHack:      0,
+		NGreenNumber:          20,
+		BoRUNHUMAN:            1,
+		BoRUNMON:              1,
+		BoRunNpc:              1,
+		BoChgSpeed:            1,
+		NFireDelayTime:        10000,
+		NKTZDelayTime:         10000,
+		NPKJDelayTime:         10000,
+		NSkill50DelayTime:     5000,
+		NZRJFDelayTime:        10000,
+		NMaxLevel:             999,
+		BoAllowPlayerAutoPot:  0,
 	}
 
 	configData := serverConfig.Pack()
@@ -1292,16 +1342,16 @@ func handleLoginServerConnection(serverCfg *config.ServerConfig) {
 			continue
 		}
 		loginSrvAddr := fmt.Sprintf("127.0.0.1:%d", serverCfg.LoginSrv.Port)
-		
+
 		conn, err := net.DialTimeout("tcp", loginSrvAddr, 5*time.Second)
 		if err != nil {
 			logger.Warn("Failed to connect to LoginSrv, retrying in 5s", zap.Error(err))
 			time.Sleep(5 * time.Second)
 			continue
 		}
-		
+
 		logger.Info("Connected to LoginSrv", zap.String("addr", loginSrvAddr))
-		
+
 		buf := make([]byte, 8192)
 		for {
 			conn.SetReadDeadline(time.Now().Add(30 * time.Second))
@@ -1310,7 +1360,7 @@ func handleLoginServerConnection(serverCfg *config.ServerConfig) {
 				logger.Warn("LoginSrv connection lost, reconnecting", zap.Error(err))
 				break
 			}
-			
+
 			data := buf[:n]
 			processLoginServerMessage(data)
 		}
@@ -1319,20 +1369,20 @@ func handleLoginServerConnection(serverCfg *config.ServerConfig) {
 
 func processLoginServerMessage(data []byte) {
 	logger.Debug("Received from LoginSrv", zap.ByteString("data", data))
-	
+
 	if len(data) < 6 {
 		return
 	}
-	
+
 	header := binary.LittleEndian.Uint32(data[0:4])
 	if header != 0xAA55AA55 {
 		logger.Warn("Invalid header from LoginSrv", zap.Uint32("header", header))
 		return
 	}
-	
+
 	msgID := binary.LittleEndian.Uint16(data[4:6])
 	logger.Info("LoginSrv message", zap.Uint16("msgID", msgID))
-	
+
 	switch msgID {
 	case protocol.SS_OPENSESSION:
 		if len(data) > 6 {
@@ -1342,11 +1392,11 @@ func processLoginServerMessage(data []byte) {
 				sessionID := 0
 				fmt.Sscanf(parts[1], "%d", &sessionID)
 				account := parts[0]
-				
+
 				SessionMapLock.Lock()
 				SessionMap[sessionID] = account
 				SessionMapLock.Unlock()
-				
+
 				logger.Info("Session opened", zap.Int("sessionID", sessionID), zap.String("account", account))
 			}
 		}
@@ -1357,11 +1407,11 @@ func processLoginServerMessage(data []byte) {
 			if len(parts) >= 2 {
 				sessionID := 0
 				fmt.Sscanf(parts[1], "%d", &sessionID)
-				
+
 				SessionMapLock.Lock()
 				delete(SessionMap, sessionID)
 				SessionMapLock.Unlock()
-				
+
 				logger.Info("Session closed", zap.Int("sessionID", sessionID))
 			}
 		}

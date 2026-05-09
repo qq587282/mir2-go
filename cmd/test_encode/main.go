@@ -1,17 +1,48 @@
 package main
 
 import (
+	"encoding/binary"
 	"fmt"
+	"os"
 )
 
 func main() {
-	s := "127.0.0.1:7200/0/0"
-	encoded := encode6Bit([]byte(s))
-	fmt.Println("原始:", s)
-	fmt.Println("编码后:", encoded)
-	
+	testStr := ""
+	if len(os.Args) > 1 {
+		testStr = os.Args[1]
+	}
+
+	if testStr != "" {
+		decoded := decode6Bit(testStr)
+		fmt.Printf("Input: %s\n", testStr)
+		fmt.Printf("Decoded: %x (len=%d)\n", decoded, len(decoded))
+		if len(decoded) >= 6 {
+			ident := binary.LittleEndian.Uint16(decoded[4:6])
+			fmt.Printf("Ident: %d\n", ident)
+		}
+		return
+	}
+
+	msg := make([]byte, 14)
+	binary.LittleEndian.PutUint32(msg[0:4], 0)
+	binary.LittleEndian.PutUint16(msg[4:6], 100)
+	binary.LittleEndian.PutUint16(msg[6:8], 0)
+	binary.LittleEndian.PutUint16(msg[8:10], 0)
+	binary.LittleEndian.PutUint16(msg[10:12], 0)
+	binary.LittleEndian.PutUint16(msg[12:14], 0)
+
+	fmt.Printf("Raw msg: %x\n", msg)
+
+	encoded := encode6Bit(msg)
+	fmt.Printf("Encoded: %s\n", encoded)
+
 	decoded := decode6Bit(encoded)
-	fmt.Println("解码后:", string(decoded))
+	fmt.Printf("Decoded: %x (len=%d)\n", decoded, len(decoded))
+
+	if len(decoded) >= 14 {
+		ident := binary.LittleEndian.Uint16(decoded[4:6])
+		fmt.Printf("Ident: %d (expected 100)\n", ident)
+	}
 }
 
 func encode6Bit(data []byte) string {
@@ -24,12 +55,12 @@ func encode6Bit(data []byte) string {
 
 		for bits >= 6 {
 			bits -= 6
-			result = append(result, byte((buffer>>bits)&0x3F+0x3C))
+			result = append(result, byte((buffer>>bits)&0x3F)+0x3C)
 		}
 	}
 
 	if bits > 0 {
-		result = append(result, byte((buffer<<(6-bits))&0x3F+0x3C))
+		result = append(result, byte((buffer<<(6-bits))&0x3F)+0x3C)
 	}
 
 	return string(result)

@@ -3,13 +3,13 @@ package protocol
 import "encoding/binary"
 
 const (
-	GM_OPEN = 1
-	GM_CLOSE = 2
-	GM_CHECKSERVER = 3
-	GM_CHECKCLIENT = 4
-	GM_DATA = 5
+	GM_OPEN            = 1
+	GM_CLOSE           = 2
+	GM_CHECKSERVER     = 3
+	GM_CHECKCLIENT     = 4
+	GM_DATA            = 5
 	GM_SERVERUSERINDEX = 6
-	GM_RECEIVE_OK = 7
+	GM_RECEIVE_OK      = 7
 )
 
 type TMsgHeader struct {
@@ -187,22 +187,22 @@ type TAddAbility struct {
 
 type TServerConfig struct {
 	BtShowClientItemStyle byte
-	BoAllowItemAddValue  byte
-	BoAllowItemTime      byte
-	BoAllowItemAddPoint  byte
-	BoCheckSpeedHack     byte
-	NGreenNumber         int32
-	BoRUNHUMAN          byte
-	BoRUNMON            byte
-	BoRunNpc            byte
-	BoChgSpeed          byte
-	NFireDelayTime      int32
-	NKTZDelayTime       int32
-	NPKJDelayTime       int32
-	NSkill50DelayTime   int32
-	NZRJFDelayTime      int32
-	NMaxLevel           int32
-	BoAllowPlayerAutoPot byte
+	BoAllowItemAddValue   byte
+	BoAllowItemTime       byte
+	BoAllowItemAddPoint   byte
+	BoCheckSpeedHack      byte
+	NGreenNumber          int32
+	BoRUNHUMAN            byte
+	BoRUNMON              byte
+	BoRunNpc              byte
+	BoChgSpeed            byte
+	NFireDelayTime        int32
+	NKTZDelayTime         int32
+	NPKJDelayTime         int32
+	NSkill50DelayTime     int32
+	NZRJFDelayTime        int32
+	NMaxLevel             int32
+	BoAllowPlayerAutoPot  byte
 }
 
 func (c *TServerConfig) Pack() []byte {
@@ -479,8 +479,8 @@ const (
 	SS_USERSOCKET  = 3
 	SS_RELOADGUILD = 10
 
-	SS_OPENSESSION   = 1000
-	SS_CLOSESESSION  = 1010
+	SS_OPENSESSION    = 1000
+	SS_CLOSESESSION   = 1010
 	SS_SOFTOUTSESSION = 1020
 )
 
