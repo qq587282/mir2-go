@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/mir2go/mir2/pkg/game/event"
+	"github.com/mir2go/mir2/pkg/game/item"
 	gamemap "github.com/mir2go/mir2/pkg/game/map"
 	"github.com/mir2go/mir2/pkg/protocol"
 )
@@ -548,14 +549,21 @@ func (m *TMonster) DropDefaultItems() {
 
 func createDroppedItem(target Actor, drop *DropItem) {
 	if p, ok := target.(*Player); ok {
-		item := &TItem{
-			MakeIndex: 0,
-			Index:     0,
-			Dura:      drop.MaxDura,
-			DuraMax:   drop.MaxDura,
+		itemAttr := item.FindItem(drop.ItemName)
+		itemIndex := 0
+		if itemAttr != nil {
+			itemIndex = itemAttr.Index
 		}
+		userItem := item.NewUserItem(itemIndex)
+		if userItem == nil {
+			return
+		}
+		userItem.Dura = drop.MaxDura
+		userItem.DuraMax = drop.MaxDura
+		userItem.MakeIndex = int32(time.Now().UnixNano())
 
-		p.AddItem(item)
+		actorItem := ToActorItem(userItem)
+		p.AddItem(actorItem)
 	}
 }
 

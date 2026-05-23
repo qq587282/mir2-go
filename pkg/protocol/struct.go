@@ -232,10 +232,40 @@ type TUserItem struct {
 	Index     uint16
 	Dura      uint16
 	DuraMax   uint16
-	btValue   [14]byte
+	Value     [14]byte
 	AddValue  [14]byte
 	AddPoint  [14]byte
 	MaxDate   int64
+}
+
+func (u *TUserItem) Pack() []byte {
+	buf := make([]byte, 60)
+	binary.LittleEndian.PutUint32(buf[0:4], uint32(u.MakeIndex))
+	binary.LittleEndian.PutUint16(buf[4:6], u.Index)
+	binary.LittleEndian.PutUint16(buf[6:8], u.Dura)
+	binary.LittleEndian.PutUint16(buf[8:10], u.DuraMax)
+	copy(buf[10:24], u.Value[:])
+	copy(buf[24:38], u.AddValue[:])
+	copy(buf[38:52], u.AddPoint[:])
+	binary.LittleEndian.PutUint64(buf[52:60], uint64(u.MaxDate))
+	return buf
+}
+
+func UnpackTUserItem(data []byte) *TUserItem {
+	if len(data) < 60 {
+		return nil
+	}
+	u := &TUserItem{
+		MakeIndex: int32(binary.LittleEndian.Uint32(data[0:4])),
+		Index:     binary.LittleEndian.Uint16(data[4:6]),
+		Dura:      binary.LittleEndian.Uint16(data[6:8]),
+		DuraMax:   binary.LittleEndian.Uint16(data[8:10]),
+		MaxDate:   int64(binary.LittleEndian.Uint64(data[52:60])),
+	}
+	copy(u.Value[:], data[10:24])
+	copy(u.AddValue[:], data[24:38])
+	copy(u.AddPoint[:], data[38:52])
+	return u
 }
 
 type TClientItem struct {

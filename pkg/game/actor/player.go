@@ -462,3 +462,54 @@ func (p *Player) Kick() {
 func FindPlayerByName(name string) *Player {
 	return GetPlayerManager().GetPlayerByName(name)
 }
+
+func ToUserItem(src *TItem) *item.TUserItem {
+	if src == nil {
+		return nil
+	}
+	dst := &item.TUserItem{
+		MakeIndex: src.MakeIndex,
+		Index:     src.Index,
+		Dura:      src.Dura,
+		DuraMax:   src.DuraMax,
+		MaxDate:   src.MaxDate,
+	}
+	copy(dst.Value[:], src.Value[:])
+	copy(dst.AddValue[:], src.AddValue[:])
+	copy(dst.AddPoint[:], src.AddPoint[:])
+	return dst
+}
+
+func ToActorItem(src *item.TUserItem) *TItem {
+	if src == nil {
+		return nil
+	}
+	dst := &TItem{
+		MakeIndex: src.MakeIndex,
+		Index:     src.Index,
+		Dura:      src.Dura,
+		DuraMax:   src.DuraMax,
+		MaxDate:   src.MaxDate,
+	}
+	copy(dst.Value[:], src.Value[:])
+	copy(dst.AddValue[:], src.AddValue[:])
+	copy(dst.AddPoint[:], src.AddPoint[:])
+	return dst
+}
+
+func TItemToProtocolTUserItem(src *TItem) *protocol.TUserItem {
+	if src == nil {
+		return nil
+	}
+	dst := &protocol.TUserItem{
+		MakeIndex: src.MakeIndex,
+		Index:     src.Index,
+		Dura:      src.Dura,
+		DuraMax:   src.DuraMax,
+		MaxDate:   src.MaxDate,
+	}
+	copy(dst.Value[:], src.Value[:])
+	copy(dst.AddValue[:], src.AddValue[:])
+	copy(dst.AddPoint[:], src.AddPoint[:])
+	return dst
+}
