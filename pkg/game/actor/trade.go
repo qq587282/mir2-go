@@ -3,6 +3,8 @@ package actor
 import (
 	"sync"
 	"time"
+
+	"github.com/mir2go/mir2/pkg/protocol"
 )
 
 type TradeState int
@@ -150,6 +152,10 @@ func (tm *TradeManager) AddItem(trade *TTradeInfo, player *Player, item *TItem) 
 		}
 	}
 
+	if !player.DelItem(item.MakeIndex) {
+		return ErrItemNotFound
+	}
+
 	*items = append(*items, item)
 	return nil
 }
@@ -159,7 +165,7 @@ func (tm *TradeManager) RemoveItem(trade *TTradeInfo, player *Player, makeIndex 
 		return ErrInvalidTrade
 	}
 
-	if trade.State != TRADE_ACCEPTED {
+	if trade.State != TRADE_ACCEPTED && trade.State != TRADE_WAITING {
 		return ErrInvalidState
 	}
 
@@ -184,6 +190,7 @@ func (tm *TradeManager) RemoveItem(trade *TTradeInfo, player *Player, makeIndex 
 	for i, item := range *items {
 		if item.MakeIndex == makeIndex {
 			*items = append((*items)[:i], (*items)[i+1:]...)
+			player.AddItem(item)
 			return nil
 		}
 	}
@@ -232,7 +239,7 @@ func (tm *TradeManager) LockTrade(trade *TTradeInfo, player *Player) error {
 		return ErrInvalidTrade
 	}
 
-	if trade.State != TRADE_ACCEPTED {
+	if trade.State != TRADE_ACCEPTED && trade.State != TRADE_WAITING {
 		return ErrInvalidState
 	}
 
@@ -268,28 +275,29 @@ func (tm *TradeManager) CompleteTrade(trade *TTradeInfo) error {
 		return ErrNotLocked
 	}
 
-	for _, item := range trade.Player1Items {
-		if !trade.Player2.AddItem(item) {
-			trade.Player1.AddItem(item)
-			trade.Player1Gold += trade.Player1Gold
-			trade.Player2Gold += trade.Player2Gold
-			tm.CancelTrade(trade)
-			return ErrPlayerBagFull
-		}
+	if len(trade.Player1.BagItems)+len(trade.Player2Items) > protocol.MAXBAGITEM {
+		tm.CancelTrade(trade)
+		return ErrPlayerBagFull
+	}
+	if len(trade.Player2.BagItems)+len(trade.Player1Items) > protocol.MAXBAGITEM {
+		tm.CancelTrade(trade)
+		return ErrPlayerBagFull
 	}
 
+	for _, item := range trade.Player1Items {
+		trade.Player2.AddItem(item)
+	}
 	for _, item := range trade.Player2Items {
-		if !trade.Player1.AddItem(item) {
-			trade.Player2.AddItem(item)
-			trade.Player1Gold += trade.Player1Gold
-			trade.Player2Gold += trade.Player2Gold
-			tm.CancelTrade(trade)
-			return ErrPlayerBagFull
-		}
+		trade.Player1.AddItem(item)
 	}
 
 	trade.Player1.Gold += trade.Player2Gold
 	trade.Player2.Gold += trade.Player1Gold
+
+	trade.Player1Items = make([]*TItem, 0)
+	trade.Player2Items = make([]*TItem, 0)
+	trade.Player1Gold = 0
+	trade.Player2Gold = 0
 
 	trade.State = TRADE_COMPLETED
 	trade.CompleteTime = time.Now()

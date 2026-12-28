@@ -29,6 +29,7 @@ type TMapUnitInfo struct {
 
 type TMapCellInfo struct {
 	Flag    byte
+	Info    TMapUnitInfo
 	ObjList []*MapObject
 }
 
@@ -50,6 +51,7 @@ type GameMap struct {
 	Players  map[int32]MapObject
 	NPCs     map[int32]MapObject
 	Monsters map[int32]MapObject
+	Heroes   map[int32]MapObject
 	Events   map[int32]MapObject
 
 	SAFE           bool
@@ -72,6 +74,7 @@ func NewGameMap(name, filename string) *GameMap {
 		Players:  make(map[int32]MapObject),
 		NPCs:     make(map[int32]MapObject),
 		Monsters: make(map[int32]MapObject),
+		Heroes:   make(map[int32]MapObject),
 		Events:   make(map[int32]MapObject),
 	}
 }
@@ -85,7 +88,6 @@ func (m *GameMap) LoadFromFile(filename string) error {
 
 	header := TMapHeader{}
 	if err := binary.Read(file, binary.LittleEndian, &header); err != nil {
-		file.Close()
 		return m.createDefaultMap()
 	}
 
@@ -105,8 +107,18 @@ func (m *GameMap) LoadFromFile(filename string) error {
 			if err := binary.Read(file, binary.LittleEndian, &info); err != nil {
 				return m.createDefaultMap()
 			}
+
+			flag := byte(0)
+			if info.BkImg&0x8000 != 0 {
+				flag = 1
+			}
+			if info.FrImg&0x8000 != 0 {
+				flag = 2
+			}
+
 			m.Cells[i][j] = &TMapCellInfo{
-				Flag:    0,
+				Flag:    flag,
+				Info:    info,
 				ObjList: make([]*MapObject, 0, 4),
 			}
 		}
@@ -144,7 +156,7 @@ func (m *GameMap) CanWalk(x, y int) bool {
 		return false
 	}
 	cell := m.Cells[x][y]
-	return cell != nil && (cell.Flag&0x80) == 0
+	return cell != nil && cell.Flag == 0
 }
 
 func (m *GameMap) CanFly(x, y int) bool {
@@ -209,6 +221,29 @@ func (m *GameMap) DelMonster(id int32) {
 	delete(m.Monsters, id)
 }
 
+func (m *GameMap) AddHero(obj MapObject) {
+	m.Objects.Lock()
+	defer m.Objects.Unlock()
+	m.Heroes[obj.GetID()] = obj
+}
+
+func (m *GameMap) DelHero(id int32) {
+	m.Objects.Lock()
+	defer m.Objects.Unlock()
+	delete(m.Heroes, id)
+}
+
+func (m *GameMap) GetHeroes() []MapObject {
+	m.Objects.RLock()
+	defer m.Objects.RUnlock()
+
+	result := make([]MapObject, 0, len(m.Heroes))
+	for _, h := range m.Heroes {
+		result = append(result, h)
+	}
+	return result
+}
+
 func (m *GameMap) GetPlayersInView(x, y, range_ int) []MapObject {
 	m.Objects.RLock()
 	defer m.Objects.RUnlock()
@@ -269,6 +304,28 @@ func (m *GameMap) GetObjectsInView(x, y, range_ int) []MapObject {
 func (m *GameMap) GetX() int       { return m.Width }
 func (m *GameMap) GetY() int       { return m.Height }
 func (m *GameMap) GetName() string { return m.MapName }
+
+func (m *GameMap) GetPlayers() []MapObject {
+	m.Objects.RLock()
+	defer m.Objects.RUnlock()
+
+	result := make([]MapObject, 0, len(m.Players))
+	for _, p := range m.Players {
+		result = append(result, p)
+	}
+	return result
+}
+
+func (m *GameMap) GetMonsters() []MapObject {
+	m.Objects.RLock()
+	defer m.Objects.RUnlock()
+
+	result := make([]MapObject, 0, len(m.Monsters))
+	for _, mon := range m.Monsters {
+		result = append(result, mon)
+	}
+	return result
+}
 
 type MapManager struct {
 	Maps       map[string]*GameMap

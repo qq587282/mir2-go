@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/mir2go/mir2/pkg/game/actor"
+	gamemap "github.com/mir2go/mir2/pkg/game/map"
 	"github.com/mir2go/mir2/pkg/protocol"
 )
 
@@ -54,10 +55,17 @@ type MagicManager struct {
 }
 
 var DefaultMagicManager *MagicManager
+var DefaultMagicSystem *MagicSystem
 
 func init() {
 	DefaultMagicManager = NewMagicManager()
 	DefaultMagicManager.LoadDefaultMagics()
+	DefaultMagicSystem = NewMagicSystem()
+	DefaultMagicSystem.RegisterDefaultHandlers()
+}
+
+func GetMagicSystem() *MagicSystem {
+	return DefaultMagicSystem
 }
 
 func NewMagicManager() *MagicManager {
@@ -68,34 +76,34 @@ func NewMagicManager() *MagicManager {
 
 func (mm *MagicManager) LoadDefaultMagics() {
 	magics := []*TMagic{
-		{MagicID: protocol.SKILL_FIREBALL, MagicName: "火球术", EffectType: EFFECT_FIRE, Spell: 15, Power: 20},
-		{MagicID: protocol.SKILL_HEALLING, MagicName: "治愈术", EffectType: EFFECT_NONE, Spell: 20, Power: 30},
+		{MagicID: protocol.SKILL_FIREBALL, MagicName: "火球术", EffectType: EFFECT_FIRE, Spell: 15, Power: 20, MaxPower: 40},
+		{MagicID: protocol.SKILL_HEALLING, MagicName: "治愈术", EffectType: EFFECT_NONE, Spell: 20, Power: 30, MaxPower: 50},
 		{MagicID: protocol.SKILL_FENCING, MagicName: "基本剑术", EffectType: EFFECT_NONE, Spell: 0, Power: 0},
 		{MagicID: protocol.SKILL_SPIRITSWORD, MagicName: "精神力战法", EffectType: EFFECT_NONE, Spell: 0, Power: 0},
-		{MagicID: protocol.SKILL_GREATFIREBALL, MagicName: "大火球", EffectType: EFFECT_FIRE, Spell: 25, Power: 40},
-		{MagicID: protocol.SKILL_POISONING, MagicName: "施毒术", EffectType: EFFECT_NONE, Spell: 30, Power: 20},
+		{MagicID: protocol.SKILL_GREATFIREBALL, MagicName: "大火球", EffectType: EFFECT_FIRE, Spell: 25, Power: 40, MaxPower: 70},
+		{MagicID: protocol.SKILL_POISONING, MagicName: "施毒术", EffectType: EFFECT_NONE, Spell: 30, Power: 20, MaxPower: 40},
 		{MagicID: protocol.SKILL_SLAYING, MagicName: "刺杀剑术", EffectType: EFFECT_NONE, Spell: 25, Power: 30},
 		{MagicID: protocol.SKILL_REPULSION, MagicName: "抗拒火环", EffectType: EFFECT_FIRE, Spell: 22, Power: 0},
-		{MagicID: protocol.SKILL_HELLFIRE, MagicName: "地狱火", EffectType: EFFECT_FIRE, Spell: 35, Power: 50},
-		{MagicID: protocol.SKILL_LIGHTNING, MagicName: "雷电术", EffectType: EFFECT_LIGHTNING, Spell: 26, Power: 45},
-		{MagicID: protocol.SKILL_THUNDERBOLT, MagicName: "疾光电影", EffectType: EFFECT_LIGHTNING, Spell: 32, Power: 55},
+		{MagicID: protocol.SKILL_HELLFIRE, MagicName: "地狱火", EffectType: EFFECT_FIRE, Spell: 35, Power: 50, MaxPower: 80},
+		{MagicID: protocol.SKILL_LIGHTNING, MagicName: "雷电术", EffectType: EFFECT_LIGHTNING, Spell: 26, Power: 45, MaxPower: 80},
+		{MagicID: protocol.SKILL_THUNDERBOLT, MagicName: "疾光电影", EffectType: EFFECT_LIGHTNING, Spell: 32, Power: 55, MaxPower: 90},
 		{MagicID: protocol.SKILL_THRUSTING, MagicName: "野蛮冲撞", EffectType: EFFECT_NONE, Spell: 30, Power: 0},
-		{MagicID: protocol.SKILL_SOULFIREBALL, MagicName: "灵魂火符", EffectType: EFFECT_FIRE, Spell: 28, Power: 35},
+		{MagicID: protocol.SKILL_SOULFIREBALL, MagicName: "灵魂火符", EffectType: EFFECT_FIRE, Spell: 28, Power: 35, MaxPower: 60},
 		{MagicID: protocol.SKILL_SOULSHIELD, MagicName: "幽灵盾", EffectType: EFFECT_NONE, Spell: 32, Power: 0},
 		{MagicID: protocol.SKILL_DEJIWONHO, MagicName: "召唤骷髅", EffectType: EFFECT_NONE, Spell: 35, Power: 0},
 		{MagicID: protocol.SKILL_HOLYSHIELD, MagicName: "神圣战甲术", EffectType: EFFECT_NONE, Spell: 38, Power: 0},
 		{MagicID: protocol.SKILL_TAMMING, MagicName: "诱惑之光", EffectType: EFFECT_NONE, Spell: 20, Power: 0},
 		{MagicID: protocol.SKILL_SPACEMOVE, MagicName: "瞬息移动", EffectType: EFFECT_NONE, Spell: 28, Power: 0},
-		{MagicID: protocol.SKILL_EARTHFIRE, MagicName: "地狱雷光", EffectType: EFFECT_LIGHTNING, Spell: 40, Power: 60},
-		{MagicID: protocol.SKILL_FIREBOOM, MagicName: "爆裂火焰", EffectType: EFFECT_FIRE, Spell: 30, Power: 45},
-		{MagicID: protocol.SKILL_LIGHTFLOWER, MagicName: "圣言术", EffectType: EFFECT_LIGHTNING, Spell: 38, Power: 50},
-		{MagicID: protocol.SKILL_BANWOL, MagicName: "冰咆哮", EffectType: EFFECT_ICE, Spell: 42, Power: 70},
-		{MagicID: protocol.SKILL_FIRESWORD, MagicName: "烈火剑法", EffectType: EFFECT_FIRE, Spell: 45, Power: 80},
-		{MagicID: protocol.SKILL_SNOWWIND, MagicName: "寒冰掌", EffectType: EFFECT_ICE, Spell: 33, Power: 40},
+		{MagicID: protocol.SKILL_EARTHFIRE, MagicName: "地狱雷光", EffectType: EFFECT_LIGHTNING, Spell: 40, Power: 60, MaxPower: 100},
+		{MagicID: protocol.SKILL_FIREBOOM, MagicName: "爆裂火焰", EffectType: EFFECT_FIRE, Spell: 30, Power: 45, MaxPower: 75},
+		{MagicID: protocol.SKILL_LIGHTFLOWER, MagicName: "圣言术", EffectType: EFFECT_LIGHTNING, Spell: 38, Power: 50, MaxPower: 90},
+		{MagicID: protocol.SKILL_BANWOL, MagicName: "冰咆哮", EffectType: EFFECT_ICE, Spell: 42, Power: 70, MaxPower: 110},
+		{MagicID: protocol.SKILL_FIRESWORD, MagicName: "烈火剑法", EffectType: EFFECT_FIRE, Spell: 45, Power: 80, MaxPower: 120},
+		{MagicID: protocol.SKILL_SNOWWIND, MagicName: "寒冰掌", EffectType: EFFECT_ICE, Spell: 33, Power: 40, MaxPower: 70},
 		{MagicID: protocol.SKILL_CROSSHALFMOON, MagicName: "半月弯刀", EffectType: EFFECT_NONE, Spell: 30, Power: 25},
-		{MagicID: protocol.SKILL_BLIZZARD, MagicName: "冰旋风", EffectType: EFFECT_ICE, Spell: 48, Power: 85},
+		{MagicID: protocol.SKILL_BLIZZARD, MagicName: "冰旋风", EffectType: EFFECT_ICE, Spell: 48, Power: 85, MaxPower: 130},
 		{MagicID: protocol.SKILL_TWINDRAKEBLADE, MagicName: "双龙斩", EffectType: EFFECT_NONE, Spell: 46, Power: 75},
-		{MagicID: protocol.SKILL_FROSTCRUNCH, MagicName: "霜冰冻", EffectType: EFFECT_ICE, Spell: 40, Power: 65},
+		{MagicID: protocol.SKILL_FROSTCRUNCH, MagicName: "霜冰冻", EffectType: EFFECT_ICE, Spell: 40, Power: 65, MaxPower: 100},
 	}
 
 	for _, m := range magics {
@@ -272,8 +280,16 @@ func (ms *MagicSystem) handleSummonSkeleton(caster, target interface{}, magic *T
 		return false
 	}
 
-	monster := actor.NewMonster(0, "变异骷髅", 47)
+	monster := actor.NewMonsterFromTemplate("骷髅")
+	if monster == nil {
+		monster = actor.NewMonster(0, "变异骷髅", 47)
+	}
 	monster.Master = c
+	monster.MapName = c.MapName
+	monster.X = c.X
+	monster.Y = c.Y
+	monster.HomeX = c.X
+	monster.HomeY = c.Y
 	monster.HP = 100
 	monster.MaxHP = 100
 	monster.DC = 5
@@ -281,6 +297,10 @@ func (ms *MagicSystem) handleSummonSkeleton(caster, target interface{}, magic *T
 	monster.Speed = 500
 
 	actor.GetMonsterManager().AddMonster(monster)
+	if gameMap := gamemap.GetMapManager().GetMap(c.MapName); gameMap != nil {
+		gameMap.AddMonster(monster)
+	}
+	monster.BroadcastAppear()
 
 	return true
 }

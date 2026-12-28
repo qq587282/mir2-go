@@ -93,6 +93,15 @@ type TMessageBodyWL struct {
 	LTag2   int32
 }
 
+func (m *TMessageBodyWL) Pack() []byte {
+	buf := make([]byte, 16)
+	binary.LittleEndian.PutUint32(buf[0:4], uint32(m.LParam1))
+	binary.LittleEndian.PutUint32(buf[4:8], uint32(m.LParam2))
+	binary.LittleEndian.PutUint32(buf[8:12], uint32(m.LTag1))
+	binary.LittleEndian.PutUint32(buf[12:16], uint32(m.LTag2))
+	return buf
+}
+
 type TCharDesc struct {
 	Feature   int32
 	Status    int32
@@ -116,6 +125,14 @@ type THealth struct {
 	HP    int32
 	MP    int32
 	MaxHP int32
+}
+
+func (h *THealth) Pack() []byte {
+	buf := make([]byte, 12)
+	binary.LittleEndian.PutUint32(buf[0:4], uint32(h.HP))
+	binary.LittleEndian.PutUint32(buf[4:8], uint32(h.MP))
+	binary.LittleEndian.PutUint32(buf[8:12], uint32(h.MaxHP))
+	return buf
 }
 
 type TAbility struct {
@@ -275,6 +292,44 @@ type TClientItem struct {
 	DuraMax   uint16
 }
 
+func (s *TStdItem) Pack() []byte {
+	buf := make([]byte, 80)
+	copy(buf[0:31], s.Name[:])
+	buf[31] = s.StdMode
+	buf[32] = s.Shape
+	buf[33] = s.Weight
+	buf[34] = s.AniCount
+	buf[35] = byte(s.Source)
+	buf[36] = s.Reserved
+	buf[37] = s.NeedIdentify
+	binary.LittleEndian.PutUint16(buf[38:40], s.Looks)
+	binary.LittleEndian.PutUint16(buf[40:42], s.DuraMax)
+	binary.LittleEndian.PutUint16(buf[42:44], s.Reserved1)
+	binary.LittleEndian.PutUint32(buf[44:48], uint32(s.AC))
+	binary.LittleEndian.PutUint32(buf[48:52], uint32(s.MAC))
+	binary.LittleEndian.PutUint32(buf[52:56], uint32(s.DC))
+	binary.LittleEndian.PutUint32(buf[56:60], uint32(s.MC))
+	binary.LittleEndian.PutUint32(buf[60:64], uint32(s.SC))
+	binary.LittleEndian.PutUint32(buf[64:68], uint32(s.CC))
+	binary.LittleEndian.PutUint32(buf[68:72], uint32(s.Need))
+	binary.LittleEndian.PutUint32(buf[72:76], uint32(s.NeedLevel))
+	binary.LittleEndian.PutUint32(buf[76:80], uint32(s.Price))
+	return buf
+}
+
+func NewClientItem(std TStdItem, makeIndex int32, dura, duraMax uint16) *TClientItem {
+	return &TClientItem{s: std, MakeIndex: makeIndex, Dura: dura, DuraMax: duraMax}
+}
+
+func (c *TClientItem) Pack() []byte {
+	buf := make([]byte, 88)
+	copy(buf[0:80], c.s.Pack())
+	binary.LittleEndian.PutUint32(buf[80:84], uint32(c.MakeIndex))
+	binary.LittleEndian.PutUint16(buf[84:86], c.Dura)
+	binary.LittleEndian.PutUint16(buf[86:88], c.DuraMax)
+	return buf
+}
+
 type TStdItem struct {
 	Name         [31]byte
 	StdMode      byte
@@ -325,6 +380,41 @@ type TClientMagic struct {
 	Level    byte
 	CurTrain int32
 	Def      TMagic
+}
+
+func (m *TMagic) Pack() []byte {
+	buf := make([]byte, 94)
+	binary.LittleEndian.PutUint16(buf[0:2], m.MagicID)
+	copy(buf[2:33], m.MagicName[:])
+	buf[33] = m.EffectType
+	buf[34] = m.Effect
+	buf[35] = m.unk1
+	binary.LittleEndian.PutUint16(buf[36:38], m.Spell)
+	binary.LittleEndian.PutUint16(buf[38:40], m.Power)
+	copy(buf[40:44], m.TrainLevel[:])
+	binary.LittleEndian.PutUint16(buf[44:46], m.unk2)
+	for i := 0; i < 4; i++ {
+		binary.LittleEndian.PutUint32(buf[46+i*4:50+i*4], uint32(m.MaxTrain[i]))
+	}
+	buf[62] = m.TrainLv
+	buf[63] = m.Job
+	binary.LittleEndian.PutUint16(buf[64:66], m.MagicIdx)
+	binary.LittleEndian.PutUint32(buf[66:70], m.DelayTime)
+	buf[70] = m.DefSpell
+	buf[71] = m.DefPower
+	binary.LittleEndian.PutUint16(buf[72:74], m.MaxPower)
+	buf[74] = m.DefMaxPower
+	copy(buf[75:94], m.Descr[:])
+	return buf
+}
+
+func (c *TClientMagic) Pack() []byte {
+	buf := make([]byte, 100)
+	buf[0] = c.Key
+	buf[1] = c.Level
+	binary.LittleEndian.PutUint32(buf[2:6], uint32(c.CurTrain))
+	copy(buf[6:100], c.Def.Pack())
+	return buf
 }
 
 type THumMagic struct {
@@ -392,6 +482,41 @@ type TNakedAbility struct {
 	Hit   uint16
 	Speed uint16
 	X2    uint16
+}
+
+func (a *TNakedAbility) Pack() []byte {
+	buf := make([]byte, 22)
+	binary.LittleEndian.PutUint16(buf[0:2], a.DC)
+	binary.LittleEndian.PutUint16(buf[2:4], a.MC)
+	binary.LittleEndian.PutUint16(buf[4:6], a.SC)
+	binary.LittleEndian.PutUint16(buf[6:8], a.CC)
+	binary.LittleEndian.PutUint16(buf[8:10], a.AC)
+	binary.LittleEndian.PutUint16(buf[10:12], a.MAC)
+	binary.LittleEndian.PutUint16(buf[12:14], a.HP)
+	binary.LittleEndian.PutUint16(buf[14:16], a.MP)
+	binary.LittleEndian.PutUint16(buf[16:18], a.Hit)
+	binary.LittleEndian.PutUint16(buf[18:20], a.Speed)
+	binary.LittleEndian.PutUint16(buf[20:22], a.X2)
+	return buf
+}
+
+func UnpackTNakedAbility(data []byte) *TNakedAbility {
+	if len(data) < 22 {
+		return nil
+	}
+	return &TNakedAbility{
+		DC:    binary.LittleEndian.Uint16(data[0:2]),
+		MC:    binary.LittleEndian.Uint16(data[2:4]),
+		SC:    binary.LittleEndian.Uint16(data[4:6]),
+		CC:    binary.LittleEndian.Uint16(data[6:8]),
+		AC:    binary.LittleEndian.Uint16(data[8:10]),
+		MAC:   binary.LittleEndian.Uint16(data[10:12]),
+		HP:    binary.LittleEndian.Uint16(data[12:14]),
+		MP:    binary.LittleEndian.Uint16(data[14:16]),
+		Hit:   binary.LittleEndian.Uint16(data[16:18]),
+		Speed: binary.LittleEndian.Uint16(data[18:20]),
+		X2:    binary.LittleEndian.Uint16(data[20:22]),
+	}
 }
 
 type TMapInfo struct {

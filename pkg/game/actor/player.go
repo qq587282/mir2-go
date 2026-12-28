@@ -233,6 +233,13 @@ type Hero struct {
 	MagicList     []*protocol.THumMagic
 	Items         []*TItem
 	StatusTimeArr [protocol.MAX_STATUS_ATTRIBUTE]uint32
+
+	TargetID   int32
+	WalkTick   time.Time
+	AttackTick time.Time
+	SearchTick time.Time
+	HomeX      int
+	HomeY      int
 }
 
 func NewHero(owner *Player, name string, job Job, gender Gender) *Hero {
@@ -280,6 +287,7 @@ func NewPlayer(id int32, name string) *Player {
 				Level:         1,
 				MaxHP:         100,
 				MaxMP:         100,
+				MaxExp:        ExpForLevel(1),
 				MaxWeight:     50,
 				MaxWearWeight: 15,
 				MaxHandWeight: 5,
@@ -312,12 +320,12 @@ func (p *Player) GetCharDesc() *protocol.TCharDesc {
 func (p *Player) GetAbility() *protocol.TAbility {
 	return &protocol.TAbility{
 		Level:         p.Level,
-		AC:            int32(p.AddAbility.AC),
-		MAC:           int32(p.AddAbility.MAC),
-		DC:            int32(p.AddAbility.DC),
-		MC:            int32(p.AddAbility.MC),
-		SC:            int32(p.AddAbility.SC),
-		CC:            int32(p.AddAbility.CC),
+		AC:            int32(p.AddAbility.AC) + int32(p.BonusAbil.AC),
+		MAC:           int32(p.AddAbility.MAC) + int32(p.BonusAbil.MAC),
+		DC:            int32(p.AddAbility.DC) + int32(p.BonusAbil.DC),
+		MC:            int32(p.AddAbility.MC) + int32(p.BonusAbil.MC),
+		SC:            int32(p.AddAbility.SC) + int32(p.BonusAbil.SC),
+		CC:            int32(p.AddAbility.CC) + int32(p.BonusAbil.CC),
 		HP:            p.HP,
 		MP:            p.MP,
 		MaxHP:         p.MaxHP,
@@ -333,11 +341,115 @@ func (p *Player) GetAbility() *protocol.TAbility {
 	}
 }
 
+func (p *Player) RecalculateAbility() {
+	baseHP := int32(100 + p.Level*20)
+	baseMP := int32(50 + p.Level*15)
+
+	switch p.Job {
+	case JobWarr:
+		baseHP += p.Level * 30
+	case JobWizard:
+		baseMP += p.Level * 25
+	case JobTaos:
+		baseHP += p.Level * 15
+		baseMP += p.Level * 20
+	}
+
+	p.MaxHP = baseHP + int32(p.BonusAbil.HP)
+	p.MaxMP = baseMP + int32(p.BonusAbil.MP)
+
+	if p.HP > p.MaxHP {
+		p.HP = p.MaxHP
+	}
+	if p.MP > p.MaxMP {
+		p.MP = p.MaxMP
+	}
+}
+
 func (p *Player) AddItem(item *TItem) bool {
 	if len(p.BagItems) >= protocol.MAXBAGITEM {
 		return false
 	}
 	p.BagItems = append(p.BagItems, item)
+	return true
+}
+
+func (p *Player) equipPosition(attr *item.ItemAttr) int {
+	switch attr.ItemType {
+	case item.ItemTypeWeapon:
+		return protocol.U_WEAPON
+	case item.ItemTypeArmor:
+		return protocol.U_DRESS
+	case item.ItemTypeHelmet:
+		return protocol.U_HELMET
+	case item.ItemTypeNecklace:
+		return protocol.U_NECKLACE
+	case item.ItemTypeBelt:
+		return protocol.U_BELT
+	case item.ItemTypeRing:
+		if p.UseItems[protocol.U_RINGL].MakeIndex == 0 {
+			return protocol.U_RINGL
+		}
+		return protocol.U_RINGR
+	case item.ItemTypeBracelet:
+		if p.UseItems[protocol.U_ARMRINGL].MakeIndex == 0 {
+			return protocol.U_ARMRINGL
+		}
+		return protocol.U_ARMRINGR
+	}
+	return -1
+}
+
+// TakeOnItem equips the bag item at bagIdx into the matching equipment slot.
+func (p *Player) TakeOnItem(bagIdx int) bool {
+	if bagIdx < 0 || bagIdx >= len(p.BagItems) {
+		return false
+	}
+
+	bagItem := p.BagItems[bagIdx]
+	if bagItem == nil {
+		return false
+	}
+
+	attr := item.GetItemByIndex(int(bagItem.Index))
+	if attr == nil || attr.NeedLevel > p.Level {
+		return false
+	}
+
+	pos := p.equipPosition(attr)
+	if pos < 0 {
+		return false
+	}
+
+	old := p.UseItems[pos]
+	if old.MakeIndex != 0 {
+		if !p.AddItem(&old) {
+			return false
+		}
+	}
+
+	p.DelItem(bagItem.MakeIndex)
+	p.UseItems[pos] = *bagItem
+	p.RecalculateAbility()
+	return true
+}
+
+// TakeOffItem removes the equipment at pos and returns it to the bag.
+func (p *Player) TakeOffItem(pos int) bool {
+	if pos < 0 || pos > int(protocol.U_CHARM) {
+		return false
+	}
+	if p.UseItems[pos].MakeIndex == 0 {
+		return false
+	}
+
+	it := p.UseItems[pos]
+	if !p.AddItem(&it) {
+		return false
+	}
+
+	p.UseItems[pos] = TItem{}
+	p.RecalculateAbility()
 	return true
 }
 
@@ -365,16 +477,32 @@ func (p *Player) AddMagic(magic *protocol.THumMagic) bool {
 }
 
 func (p *Player) AddExp(amount int64) bool {
+	if amount <= 0 {
+		return false
+	}
+
 	p.lock.Lock()
 	defer p.lock.Unlock()
+
 	p.Ability.Exp += uint32(amount)
-	if p.Ability.Exp >= p.Ability.MaxExp {
+	needExp := ExpForLevel(p.Level)
+	p.Ability.MaxExp = needExp
+
+	if p.Ability.Exp >= needExp {
+		p.Ability.Exp -= needExp
 		p.Level++
-		p.Ability.Exp = 0
-		p.Ability.MaxExp = uint32(float64(p.Ability.MaxExp) * 1.5)
+		p.Ability.Level = p.Level
+		p.Ability.MaxExp = ExpForLevel(p.Level)
 		return true
 	}
 	return false
+}
+
+func ExpForLevel(level int32) uint32 {
+	if level < 1 {
+		level = 1
+	}
+	return uint32(100 * int64(level) * int64(level))
 }
 
 type PlayerManager struct {
@@ -457,6 +585,49 @@ func (p *Player) SendMessage(msg string) {
 
 func (p *Player) Kick() {
 	p.Alive = false
+}
+
+// Die handles the player's death: it marks the player dead, applies the
+// experience penalty and broadcasts the death animation to nearby players.
+func (p *Player) Die(killer Actor) {
+	if p.HP > 0 {
+		return
+	}
+
+	wasAlive := p.Alive
+	p.Alive = false
+
+	if !wasAlive {
+		return
+	}
+
+	if p.Ability.Exp > 0 {
+		lost := uint32(float64(p.Ability.Exp) * 0.1)
+		if lost > p.Ability.Exp {
+			lost = p.Ability.Exp
+		}
+		p.Ability.Exp -= lost
+	}
+
+	if killer != nil {
+		if k, ok := killer.(*Player); ok && k != nil && k != p {
+			k.PKPoint += 100
+		}
+	}
+
+	if SendPacketToMap != nil && p.MapName != "" {
+		msg := &protocol.TDefaultMessage{
+			Recog:  p.ID,
+			Ident:  protocol.SM_DEATH,
+			Param:  uint16(p.X),
+			Tag:    uint16(p.Y),
+			Series: uint16(p.Direction),
+		}
+		data := make([]byte, 0, 14+20)
+		data = append(data, msg.Pack()...)
+		data = append(data, p.GetCharDesc().Pack()...)
+		SendPacketToMap(p.MapName, p.X, p.Y, p.viewRange(), data)
+	}
 }
 
 func FindPlayerByName(name string) *Player {

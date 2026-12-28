@@ -272,6 +272,7 @@ func (m *TMonster) AI_Move() {
 		m.Y = ny
 		m.Direction = byte(dir)
 		m.WalkCount++
+		m.BroadcastWalk(nx, ny, byte(dir))
 	}
 
 	m.WalkTick = time.Now()
@@ -329,12 +330,62 @@ func (m *TMonster) AI_Attack() {
 		return
 	}
 
+	if m.tryCastSkill(target) {
+		m.AttackTick = time.Now()
+		if rand.Intn(100) < 50 {
+			m.AIState = AI_STATE_IDLE
+		}
+		return
+	}
+
 	m.Attack(target)
 	m.AttackTick = time.Now()
 
 	if rand.Intn(100) < 50 {
 		m.AIState = AI_STATE_IDLE
 	}
+}
+
+func (m *TMonster) tryCastSkill(target Actor) bool {
+	if len(m.SkillList) == 0 || target == nil {
+		return false
+	}
+
+	for _, sk := range m.SkillList {
+		if sk == nil {
+			continue
+		}
+		if time.Since(sk.LastUse) < sk.Delay {
+			continue
+		}
+
+		dist := Distance(m.X, m.Y, target.GetX(), target.GetY())
+		if dist > sk.Range {
+			continue
+		}
+
+		sk.LastUse = time.Now()
+		m.BroadcastSpell(sk.SkillID, target.GetX(), target.GetY())
+
+		damage := int32(sk.Power)
+		if damage < 1 {
+			damage = 1
+		}
+
+		switch t := target.(type) {
+		case *Player:
+			t.AddHP(-damage)
+			t.BroadcastStruck(damage)
+			if t.GetHP() <= 0 {
+				t.Die(m)
+			}
+		case *TMonster:
+			t.StruckBy(m, damage)
+		}
+		return true
+	}
+
+	return false
 }
 
 func (m *TMonster) AI_Return() {
@@ -357,7 +408,7 @@ func (m *TMonster) SearchTarget() Actor {
 		return nil
 	}
 
-	players := gameMap.Players
+	players := gameMap.GetPlayers()
 	var nearest Actor
 	minDist := m.ViewRange + 1
 
@@ -421,6 +472,7 @@ func (m *TMonster) TraceTarget(target Actor) {
 		m.X = nx
 		m.Y = ny
 		m.Direction = byte(dir)
+		m.BroadcastRun(nx, ny, byte(dir))
 	}
 
 	m.WalkTick = time.Now()
@@ -464,6 +516,7 @@ func (m *TMonster) TraceToHome() {
 	if gameMap.CanWalk(nx, ny) {
 		m.X = nx
 		m.Y = ny
+		m.BroadcastWalk(nx, ny, byte(dir))
 	}
 
 	m.WalkTick = time.Now()
@@ -478,12 +531,40 @@ func (m *TMonster) Attack(target Actor) {
 		crit = true
 	}
 
-	target.AddHP(-damage)
+	if damage < 1 {
+		damage = 1
+	}
+
+	m.BroadcastHit(target.GetX(), target.GetY(), m.Direction)
+
+	switch t := target.(type) {
+	case *Player:
+		t.AddHP(-damage)
+		t.BroadcastStruck(damage)
+		if t.GetHP() <= 0 {
+			t.Die(m)
+		}
+	case *TMonster:
+		t.StruckBy(m, damage)
+	}
 
 	m.SendAttackMsg(target.GetID(), damage, crit)
+}
 
-	if target.GetHP() <= 0 {
-		m.OnKill(target)
+func (m *TMonster) StruckBy(attacker Actor, damage int32) {
+	if !m.Alive {
+		return
+	}
+
+	if damage < 1 {
+		damage = 1
+	}
+
+	m.AddHP(-damage)
+	m.BroadcastStruck(damage)
+
+	if m.HP <= 0 {
+		m.OnKilledBy(attacker)
 	}
 }
 
@@ -498,83 +579,91 @@ func (m *TMonster) CalcAttackPower(dc, maxDC int32) int32 {
 func (m *TMonster) SendAttackMsg(targetID int32, damage int32, crit bool) {
 }
 
-func (m *TMonster) OnKill(target Actor) {
-	if _, ok := target.(*Player); ok {
-		if m.Master != nil {
-			m.Master.AddExp(int64(m.Exp))
-		}
-	}
+func (m *TMonster) OnKilledBy(killer Actor) {
+	m.giveExp(killer)
 
 	if !m.NoDropItem {
-		m.DropItems()
+		m.DropItems(killer)
 	}
 
-	if !m.NoGold && m.DropGold > 0 {
-		m.DropGoldItems()
+	if !m.NoGold && m.Gold > 0 {
+		m.DropGoldItems(killer)
 	}
 
 	m.Die()
 }
 
-func (m *TMonster) DropItems() {
-	if len(m.DropItemList) == 0 {
-		m.DropDefaultItems()
+func (m *TMonster) giveExp(killer Actor) {
+	awarded := false
+	if p, ok := killer.(*Player); ok && p != nil {
+		p.AddExp(int64(m.Exp))
+		p.SendWinExp(m.Exp)
+		awarded = true
+	}
+
+	if m.Master != nil && (!awarded || m.Master != killer) {
+		m.Master.AddExp(int64(m.Exp))
+		m.Master.SendWinExp(m.Exp)
+	}
+}
+
+func (m *TMonster) DropItems(killer Actor) {
+	drops := m.GetDropItemList()
+	if len(drops) == 0 {
 		return
 	}
 
-	for _, drop := range m.DropItemList {
-		if rand.Intn(10000) < drop.DropRate {
-			player := GetActorByID(m.TargetID)
-			if player != nil {
-				createDroppedItem(player, drop)
-			}
+	for i := range drops {
+		if rand.Intn(10000) < drops[i].DropRate {
+			m.dropItemOnGround(drops[i])
 			break
 		}
 	}
 }
 
-func (m *TMonster) DropDefaultItems() {
-	dropTable := GetDefaultDropTable()
-
-	for _, item := range dropTable.Items {
-		if rand.Intn(10000) < item.DropRate {
-			player := GetActorByID(m.TargetID)
-			if player != nil {
-				createDroppedItem(player, &item)
-			}
-			break
-		}
+func (m *TMonster) dropItemOnGround(drop *DropItem) {
+	userItem := m.MakeDropUserItem(drop)
+	if userItem == nil {
+		return
 	}
+
+	x := m.X + rand.Intn(3) - 1
+	y := m.Y + rand.Intn(3) - 1
+	userItem.MakeIndex = int32(time.Now().UnixNano())
+
+	dropInfo := &item.ItemDrop{
+		Item:    userItem,
+		MapName: m.MapName,
+		X:       x,
+		Y:       y,
+		CanPick: true,
+	}
+	item.DefaultItemManager.AddItem(dropInfo)
+	BroadcastItemShow(dropInfo)
 }
 
-func createDroppedItem(target Actor, drop *DropItem) {
-	if p, ok := target.(*Player); ok {
-		itemAttr := item.FindItem(drop.ItemName)
-		itemIndex := 0
-		if itemAttr != nil {
-			itemIndex = itemAttr.Index
-		}
-		userItem := item.NewUserItem(itemIndex)
-		if userItem == nil {
-			return
-		}
-		userItem.Dura = drop.MaxDura
-		userItem.DuraMax = drop.MaxDura
-		userItem.MakeIndex = int32(time.Now().UnixNano())
-
-		actorItem := ToActorItem(userItem)
-		p.AddItem(actorItem)
+func (m *TMonster) DropGoldItems(killer Actor) {
+	if m.Gold <= 0 {
+		return
 	}
-}
 
-func (m *TMonster) DropGoldItems() {
+	if p, ok := killer.(*Player); ok && p != nil {
+		p.Gold += m.Gold
+		p.SendGoldChanged()
+	}
 }
 
 func (m *TMonster) Die() {
 	m.Alive = false
 	m.AIState = AI_STATE_DEAD
-
 	m.DeathTime = time.Now()
+
+	m.BroadcastDeath()
+
+	if gameMap := gamemap.GetMapManager().GetMap(m.MapName); gameMap != nil {
+		gameMap.DelMonster(m.ID)
+	}
+	GetMonsterManager().DelMonster(m.ID)
 }
 
 func (m *TMonster) AddHP(value int32) {
@@ -598,11 +687,7 @@ func (m *TMonster) AddMP(value int32) {
 }
 
 func (m *TMonster) Struck(damage int32) {
-	m.AddHP(-damage)
-
-	if m.HP <= 0 {
-		m.Die()
-	}
+	m.StruckBy(nil, damage)
 }
 
 func (m *TMonster) GetNextPos(dir, step int) (int, int) {

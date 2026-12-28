@@ -110,6 +110,163 @@ Go 安装目录在 D:\Program Files\go
 12    2     -       填充
 ```
 
+### 怪物系统 + 游戏主循环 (2026-12-28)
+
+#### 新增文件
+| 文件 | 说明 |
+|------|------|
+| `pkg/game/actor/monster_template.go` | 怪物模板表（名称→种族/外观/属性/掉落），内置常见怪物 |
+| `pkg/game/actor/mongen.go` | 怪物生成点（MonGen）加载与重生，支持 `envir/MonGen.txt` 与默认生成点 |
+| `pkg/game/actor/monster_broadcast.go` | 怪物/玩家视野广播（移动/受击/死亡/掉落），由服务器层注入发送函数 |
+| `pkg/game/actor/monster_test.go` | 怪物模板、生成、战斗、AI、广播单元测试 |
+
+#### 主要改动
+| 序号 | 改动 | 文件位置 |
+|------|------|----------|
+| 1 | 游戏主循环接入怪物/英雄/宠物处理与死亡复活 | cmd/m2server/main.go `processGameTick` |
+| 2 | 玩家进入地图注册到 GameMap，断开时移除 | cmd/m2server/main.go `handleSelChar`/`onDisconnect` |
+| 3 | 视野广播钩子 `actor.SendPacketToMap`/`SendPacketToActor` | cmd/m2server/main.go |
+| 4 | 登录后下发地图内怪物与地面物品 | cmd/m2server/main.go `sendMapObjects` |
+| 5 | 玩家攻击命中怪物（`StruckBy`） | cmd/m2server/main.go `attackTarget` |
+| 6 | 怪物死亡触发经验/掉落/死亡广播，修复“怪物击杀玩家时自己死亡”的逻辑错误 | pkg/game/actor/monster.go |
+| 7 | 物品掉落改为地面掉落并广播 `SM_ITEMSHOW`/`SM_ITEMHIDE` | pkg/game/actor/monster.go、cmd/m2server/main.go |
+| 8 | 统一 M2Server 使用全局地图管理器 | cmd/m2server/main.go |
+| 9 | 修正玩家经验公式（`ExpForLevel`），避免 0 经验升级 | pkg/game/actor/player.go |
+| 10 | 召唤骷髅注册到地图 | pkg/game/skill/skill.go |
+
+#### 怪物生成配置
+支持从 `envir/MonGen.txt` 读取（不存在时使用内置默认生成点），格式：
+```
+地图名 X Y "怪物名" 范围 数量 重生分钟 [坐标集中度] [变色类型]
+```
+示例：
+```
+0 300 600 "鸡" 8 10 1
+```
+
+#### 测试结果
+```
+✅ 怪物模板查询/创建
+✅ 怪物特征（Feature）编码
+✅ MonGen 默认生成点生成怪物
+✅ 怪物受击死亡、经验与掉落
+✅ 怪物攻击玩家（不会误伤自己）
+✅ 怪物视野广播包（SM_TURN）
+✅ 怪物 AI 感知并攻击附近玩家
+✅ 运行时：11 个生成点生成 75 只怪物
+```
+
+### 战斗/技能/交易/仓库/装备系统 (2026-12-28)
+
+#### 技能系统
+| 文件 | 说明 |
+|------|------|
+| `pkg/game/skill/cast.go` | 技能释放框架（耗蓝、单体/范围伤害、治疗、施毒、召唤、瞬移） |
+| `pkg/game/skill/cast_test.go` | 技能释放测试 |
+
+- 注册 `DefaultMagicSystem`，`handleSpell` 接入 `Cast`，广播 `SM_SPELL` 并更新蓝量。
+- 覆盖火球/大火球/爆裂火焰/地狱火/灵魂火符/雷电/疾光电影/地狱雷光/圣言术/冰咆哮/冰旋风/霜冰冻/治愈/施毒/召唤骷髅/瞬息移动。
+- 选角时按职业初始化技能（战士基本剑术/法师火球术/道士治愈术）。
+- 登录下发技能列表 `SM_SENDMYMAGIC`。
+
+#### 死亡处理
+- `Player.Die`：死亡标记、10% 经验损失、PK 值、死亡广播 `SM_DEATH`。
+- 死亡后 `respawnDeadPlayers` 复活到 home 地图。
+- 修正“怪物击杀玩家时怪物自己死亡”的逻辑错误。
+
+#### 交易系统
+| 文件 | 说明 |
+|------|------|
+| `pkg/game/actor/trade.go` | 修正物品/金币转移逻辑（从背包移除、取消归还、完成交换） |
+| `pkg/game/actor/trade_test.go` | 交易完整流程测试 |
+
+- 接入 `CM_DEALTRY/DEALADDITEM/DEALDELITEM/DEALCHGGOLD/DEALEND/DEALCANCEL`。
+- 响应 `SM_DEALMENU/DEALADDITEM_OK/REMOTEADDITEM/DEALCHGGOLD_OK/REMOTECHGGOLD/DEALSUCCESS`。
+
+#### 仓库系统
+- 修正 `SaveToStorage` 从背包移除物品。
+- 接入 `CM_USERSTORAGEITEM/CM_USERTAKEBACKSTORAGEITEM`。
+
+#### 装备穿脱
+- `Player.TakeOnItem/TakeOffItem`：按物品类型放入装备栏、等级检查、替换旧装备、重算能力。
+- 接入 `CM_TAKEONITEM/CM_TAKEOFFITEM`，发送 `SM_TAKEON_OK/TAKEOFF_OK` 并刷新能力/背包。
+- 修复物品索引 0（木剑）被误判为空槽位的问题（改用 `MakeIndex` 判断）。
+
+#### 基础消息
+- `CM_QUERYUSERNAME` → `SM_USERNAME`
+- `CM_QUERYBAGITEMS` → `SM_BAGITEMS`
+- `CM_MAGICKEYCHANGE` → 更新技能快捷键
+- `CM_ADJUST_BONUS` → 属性点分配（`TNakedAbility`）
+
+#### 地图加载
+- 修正 `.map` 地图文件解析：`BkImg/FrImg` 高位 `0x8000` 标记障碍。
+- `CanWalk` 改为 `Flag == 0`，真实地图遮罩生效。
+
+#### 测试结果
+```
+✅ 技能释放扣蓝/火球伤害/治愈回血/蓝不足失败
+✅ 交易完成/取消/距离校验/重复物品校验
+✅ 装备穿脱/替换/等级限制
+✅ 地图加载障碍判定/缺省地图回退
+✅ go build / go vet / go test 全部通过
+```
+
+### 英雄/修理/聊天系统 (2026-12-28)
+
+#### 英雄系统
+- `Hero.ProcessAI`：跟随主人、超出 12 格自动归位、搜索附近怪物、追击并攻击、死亡/受击广播。
+- 新增 `Hero` 运行字段（`TargetID/WalkTick/AttackTick/SearchTick/HomeX/HomeY`）与 `GetCharDesc`。
+- 新增 `GameMap.Heroes` 容器与 `AddHero/DelHero/GetHeroes`。
+- 接入 `CM_HEROLOGON/CM_HEROLOGOUT/CM_HEROTARGET`，下发 `SM_HEROLOGON/SM_HEROLOGOUT`。
+- 登录 `sendMapObjects` 同步视野内英雄。
+
+#### 装备修理
+- 接入 `CM_MERCHANTQUERYREPAIRCOST/CM_USERREPAIRITEM`。
+- 修理价 = `Price / 3 / DuraMax * (DuraMax - Dura)`；普通修理降低最大耐久。
+- 响应 `SM_SENDREPAIRCOST`、`SM_USERREPAIRITEM_OK/FAIL`，同步金币。
+
+#### 聊天系统
+- `handleSay` 重构：普通 `SM_HEAR`、私聊 `SM_WHISPER`、队伍 `~`→`SM_GROUPMESSAGE`、行会 `!`→`SM_GUILDMESSAGE`、喊话 `!!`→`SM_CRY`。
+- 保留 `@drop/@make/@shop/@buy/@sell` 调试命令。
+
+#### 测试结果
+```
+✅ 英雄跟随/搜索攻击/超距归位
+✅ 聊天包构造与普通说话广播
+✅ go build / go vet / go test 全部通过
+```
+
+### 行会/排行榜/怪物魔法/技能攻击 (2026-12-29)
+
+#### 行会系统
+- 接入 `CM_GUILDMEMBERLIST/CM_GUILDUPDATENOTICE/CM_GUILDUPDATERANKINFO`。
+- `CM_GUILDADDMEMBER/CM_GUILDDELMEMBER` 改为真实加入/退出/解散逻辑。
+- 新增 `guild.CancelGuild`。
+- 成员列表格式 `#rankNo/*rankName/member1/...`，响应 `SM_SENDGUILDMEMBERLIST`。
+
+#### 排行榜
+- 接入 `CM_GETRANKING/CM_GETMYRANKING`，响应 `SM_SENGRANKING/SM_SENGMYRANKING_FAIL`。
+- 主循环每 30 秒刷新等级/PK/财富排行。
+
+#### 怪物魔法
+- `TMonster.tryCastSkill`：按 `MonsterSkill` 冷却/射程施放，广播 `SM_SPELL` 并结算伤害。
+- 怪物模板新增 `Skills`，为火焰蜥蜴/岩浆巨兽/冰霜巨兽/冰霜巨龙/魔龙/守护神配置技能。
+
+#### 技能攻击与基础动作
+- `CM_HEAVYHIT/CM_BIGHIT/CM_POWERHIT/CM_LONGHIT/CM_WIDEHIT/CM_FIREHIT/CM_CRSHIT/CM_TWINHIT` 映射为对应 `SM_*` 广播并结算攻击。
+- `CM_SITDOWN` → `SM_SITDOWN`，`CM_SOFTCLOSE`、`CM_OPENDOOR` → `SM_OPENDOOR_OK`。
+
+#### 查看玩家状态
+- 接入 `CM_QUERYUSERSTATE`，响应 `SM_SENDUSERSTATE`（固定 1199 字节 `TUserStateInfo`：特征/名字/名字颜色/行会/职位 + 13 格装备 `TClientItem`）。
+- 新增 `TStdItem.Pack`（80 字节）、`TClientItem.Pack`（88 字节）。
+
+#### 测试结果
+```
+✅ 怪物技能施放/冷却
+✅ TStdItem/TClientItem 字节布局
+✅ go build / go vet / go test 全部通过
+```
+
 ### 启动命令
 ```bash
 # 终端1: 启动 M2Server

@@ -201,6 +201,10 @@ func (p *Player) OpenStorage() *TStorage {
 }
 
 func (p *Player) SaveToStorage(item *TItem) bool {
+	if item == nil {
+		return false
+	}
+
 	storage := DefaultStorageManager.GetStorage(p.CharID)
 	if storage == nil {
 		storage = DefaultStorageManager.CreateStorage(p.CharID)
@@ -210,6 +214,7 @@ func (p *Player) SaveToStorage(item *TItem) bool {
 		return false
 	}
 
+	p.DelItem(item.MakeIndex)
 	return true
 }
 

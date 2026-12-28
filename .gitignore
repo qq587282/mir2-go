@@ -44,3 +44,10 @@ dist/
 *_err.txt
 *_out.txt
 test_out.txt
+
+# Text files (do not track)
+*.txt
+
+# Markdown documents: only README.md is tracked
+*.md
+!README.md

@@ -109,6 +109,20 @@ func (gm *TGuildManager) GetGuildByName(name string) *TGuild {
 	return gm.GuildsByName[name]
 }
 
+func (gm *TGuildManager) CancelGuild(guildID int32) bool {
+	gm.Mutex.Lock()
+	defer gm.Mutex.Unlock()
+
+	g, ok := gm.Guilds[guildID]
+	if !ok {
+		return false
+	}
+
+	delete(gm.GuildsByName, g.Name)
+	delete(gm.Guilds, guildID)
+	return true
+}
+
 func (gm *TGuildManager) AddMember(guildID int32, memberName string, rank GuildRank, rankName string) bool {
 	guild := gm.GetGuild(guildID)
 	if guild == nil {

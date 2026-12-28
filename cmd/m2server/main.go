@@ -30,6 +30,7 @@ type SessionData struct {
 	Account     string
 	LoginTime   time.Time
 	PlayerMutex sync.Mutex
+	Session     *network.GateSession
 }
 
 var (
@@ -67,9 +68,13 @@ func main() {
 		cfg = config.GetDefaultConfig()
 	}
 
-	MapMgr = gamemap.NewMapManager()
+	MapMgr = gamemap.GetMapManager()
 
 	loadDefaultMaps()
+	loadMonsterGen()
+
+	actor.SendPacketToMap = broadcastToMap
+	actor.SendPacketToActor = sendPacketToActor
 
 	event.InitEventManager()
 
@@ -157,18 +162,6 @@ func loadDefaultMaps() {
 	}
 }
 
-func processGameTick() {
-	players := PlayerMgr.GetAllPlayers()
-	for _, p := range players {
-		if p.MapName != "" {
-			m := MapMgr.GetMap(p.MapName)
-			if m == nil {
-				continue
-			}
-		}
-	}
-}
-
 func onConnect(sess *network.GateSession) {
 	logger.Info("Client connected",
 		zap.String("addr", sess.Addr),
@@ -178,6 +171,7 @@ func onConnect(sess *network.GateSession) {
 	SessionsLock.Lock()
 	Sessions[sess.SessionID] = &SessionData{
 		LoginTime: time.Now(),
+		Session:   sess,
 	}
 	SessionsLock.Unlock()
 }
@@ -190,6 +184,9 @@ func onDisconnect(sess *network.GateSession) {
 
 	SessionsLock.Lock()
 	if sd, ok := Sessions[sess.SessionID]; ok && sd.Player != nil {
+		if m := MapMgr.GetMap(sd.Player.MapName); m != nil {
+			m.DelPlayer(sd.Player.ID)
+		}
 		savePlayerData(sd.Player)
 		PlayerMgr.DelPlayer(sd.Player.ID)
 	}
@@ -362,6 +359,18 @@ func handleMessage(sess *network.GateSession, ident, param, tag, series uint16, 
 		handleRun(sess, sd, param, tag)
 	case protocol.CM_HIT:
 		handleHit(sess, sd, param, tag)
+	case protocol.CM_HEAVYHIT, protocol.CM_BIGHIT, protocol.CM_POWERHIT,
+		protocol.CM_LONGHIT, protocol.CM_WIDEHIT, protocol.CM_FIREHIT,
+		protocol.CM_CRSHIT, protocol.CM_TWINHIT:
+		handleSkillHit(sess, sd, ident, param, tag)
+	case protocol.CM_SITDOWN:
+		handleSitDown(sess, sd, param, tag)
+	case protocol.CM_SOFTCLOSE:
+		handleSoftClose(sess, sd)
+	case protocol.CM_OPENDOOR:
+		handleOpenDoor(sess, sd, param, tag)
+	case protocol.CM_QUERYUSERSTATE:
+		handleQueryUserState(sess, sd, param)
 	case protocol.CM_SPELL:
 		handleSpell(sess, sd, param, tag, recog)
 	case protocol.CM_SAY:
@@ -400,6 +409,50 @@ func handleMessage(sess *network.GateSession, ident, param, tag, series uint16, 
 		handleGuildDelMember(sess, sd, body)
 	case protocol.CM_DROPGOLD:
 		handleDropGold(sess, sd, body)
+	case protocol.CM_DEALTRY:
+		handleDealTry(sess, sd, body)
+	case protocol.CM_DEALADDITEM:
+		handleDealAddItem(sess, sd, param)
+	case protocol.CM_DEALDELITEM:
+		handleDealDelItem(sess, sd, param)
+	case protocol.CM_DEALCANCEL:
+		handleDealCancel(sess, sd)
+	case protocol.CM_DEALCHGGOLD:
+		handleDealChgGold(sess, sd, param)
+	case protocol.CM_DEALEND:
+		handleDealEnd(sess, sd)
+	case protocol.CM_USERSTORAGEITEM:
+		handleStorageItem(sess, sd, param)
+	case protocol.CM_USERTAKEBACKSTORAGEITEM:
+		handleTakeBackStorageItem(sess, sd, param)
+	case protocol.CM_QUERYUSERNAME:
+		handleQueryUserName(sess, param)
+	case protocol.CM_QUERYBAGITEMS:
+		handleQueryBagItems(sess, sd)
+	case protocol.CM_MAGICKEYCHANGE:
+		handleMagicKeyChange(sess, sd, param, tag)
+	case protocol.CM_ADJUST_BONUS:
+		handleAdjustBonus(sess, sd, body)
+	case protocol.CM_HEROLOGON:
+		handleHeroLogon(sess, sd)
+	case protocol.CM_HEROLOGOUT:
+		handleHeroLogout(sess, sd, param)
+	case protocol.CM_HEROTARGET:
+		handleHeroTarget(sess, sd, param, tag)
+	case protocol.CM_MERCHANTQUERYREPAIRCOST:
+		handleMerchantQueryRepairCost(sess, sd, tag, series)
+	case protocol.CM_USERREPAIRITEM:
+		handleUserRepairItem(sess, sd, tag, series)
+	case protocol.CM_GUILDMEMBERLIST:
+		handleGuildMemberList(sess, sd)
+	case protocol.CM_GUILDUPDATENOTICE:
+		handleGuildUpdateNotice(sess, sd, body)
+	case protocol.CM_GUILDUPDATERANKINFO:
+		handleGuildUpdateRankInfo(sess, sd, body)
+	case protocol.CM_GETRANKING:
+		handleGetRanking(sess, sd, param, tag, false)
+	case protocol.CM_GETMYRANKING:
+		handleGetRanking(sess, sd, param, tag, true)
 	default:
 		logger.Debug("Unknown message",
 			zap.Int32("session", sess.SessionID),
@@ -601,6 +654,8 @@ func handleSelChar(sess *network.GateSession, sd *SessionData, body []byte) {
 	player.Gold = char.Gold
 	player.Account = sd.Account
 
+	initPlayerMagics(player)
+
 	logger.Info("Player created", zap.String("name", player.Name), zap.Int32("ID", player.ID))
 
 	if database != nil {
@@ -612,6 +667,10 @@ func handleSelChar(sess *network.GateSession, sd *SessionData, body []byte) {
 
 	sd.Player = player
 	PlayerMgr.AddPlayer(player)
+
+	if m := MapMgr.GetMap(player.MapName); m != nil {
+		m.AddPlayer(player)
+	}
 
 	logger.Info("Sending login messages")
 
@@ -627,9 +686,13 @@ func handleSelChar(sess *network.GateSession, sd *SessionData, body []byte) {
 	logger.Info("Sending char base info")
 	sendCharBaseInfo(sess, player)
 
+	sendMagicList(sess, player)
+
 	sendMapInfo(sess, player)
 
 	sendBagItems(sess, player)
+
+	sendMapObjects(sess, player)
 
 	logger.Info("handleSelChar completed")
 }
@@ -705,97 +768,6 @@ func handleRun(sess *network.GateSession, sd *SessionData, param, tag uint16) {
 	broadcastMessage(sd.Player, protocol.SM_RUN, param, tag, 0, sd.Player.ID)
 }
 
-func handleHit(sess *network.GateSession, sd *SessionData, param, tag uint16) {
-	if sd == nil || sd.Player == nil {
-		return
-	}
-
-	broadcastMessage(sd.Player, protocol.SM_HIT, param, tag, 0, sd.Player.ID)
-
-	attackTarget(sd.Player, param)
-}
-
-func handleSpell(sess *network.GateSession, sd *SessionData, param, tag uint16, recog int32) {
-	if sd == nil || sd.Player == nil {
-		return
-	}
-
-	magicID := uint16(recog)
-	targetID := int32(param)
-
-	logger.Debug("Player cast spell",
-		zap.String("player", sd.Player.Name),
-		zap.Uint16("magic", magicID),
-		zap.Int32("target", targetID),
-	)
-
-	broadcastMessage(sd.Player, protocol.SM_SPELL, param, tag, 0, sd.Player.ID)
-}
-
-func handleSay(sess *network.GateSession, sd *SessionData, msg string) {
-	if sd == nil || sd.Player == nil {
-		return
-	}
-
-	if msg == "@drop" {
-		testItem := item.NewUserItem(0)
-		if testItem != nil {
-			testItem.MakeIndex = item.DefaultItemManager.GetNextIndex()
-			drop := &item.ItemDrop{
-				Item:     testItem,
-				MapName:  sd.Player.MapName,
-				X:        sd.Player.X,
-				Y:        sd.Player.Y,
-				OwnerID:  sd.Player.ID,
-				CanPick:  true,
-			}
-			item.DefaultItemManager.AddItem(drop)
-
-			sendItemShow(sess, drop)
-
-			logger.Info("Test item dropped for player", zap.String("player", sd.Player.Name), zap.String("item", testItem.Name))
-			sendSystemMessage(sess, "已掉落测试物品: "+testItem.Name)
-		}
-		return
-	}
-
-	if len(msg) > 5 && msg[:5] == "@make" {
-		idx := 0
-		if len(msg) > 6 {
-			fmt.Sscanf(msg[6:], "%d", &idx)
-		}
-		userItem := item.NewUserItem(idx)
-		if userItem != nil {
-			userItem.MakeIndex = int32(time.Now().UnixNano())
-			actorItem := actor.ToActorItem(userItem)
-			if sd.Player.AddItem(actorItem) {
-				sendItemUpdate(sess, actorItem)
-				sendSystemMessage(sess, "获得物品: "+userItem.Name)
-			} else {
-				sendSystemMessage(sess, "背包已满!")
-			}
-		}
-		return
-	}
-
-	if msg == "@shop" || msg == "@buy" {
-		sendGoodsList(sess, sd)
-		return
-	}
-
-	if msg == "@sell" {
-		sendUserSellList(sess, sd)
-		return
-	}
-
-	logger.Info("Player says",
-		zap.String("player", sd.Player.Name),
-		zap.String("message", msg),
-	)
-
-	sendMessage(sess, protocol.SM_SYSMESSAGE, 0, 0, 0, 0)
-}
-
 func handlePickUp(sess *network.GateSession, sd *SessionData) {
 	if sd == nil || sd.Player == nil {
 		return
@@ -831,6 +803,8 @@ func handlePickUp(sess *network.GateSession, sd *SessionData) {
 
 	item.DefaultItemManager.DelItem(pickedItem.MakeIndex)
 
+	actor.BroadcastItemHide(pickedItem)
+
 	logger.Info("Item picked up",
 		zap.String("player", sd.Player.Name),
 		zap.String("item", pickedItem.Item.Name),
@@ -852,32 +826,31 @@ func handleTakeOnItem(sess *network.GateSession, sd *SessionData, param uint16) 
 	}
 
 	bagIdx := int(param)
-	if bagIdx < 0 || bagIdx >= len(sd.Player.BagItems) {
-		logger.Debug("Take on: invalid bag index", zap.Int("bagIdx", bagIdx))
-		return
-	}
-
-	bagItem := sd.Player.BagItems[bagIdx]
-	if bagItem == nil {
-		return
-	}
-
-	makeIndex := bagItem.MakeIndex
-	if !sd.Player.DelItem(makeIndex) {
+	if !sd.Player.TakeOnItem(bagIdx) {
+		logger.Debug("Take on: failed", zap.String("player", sd.Player.Name), zap.Uint16("bagIndex", param))
+		sendMessage(sess, protocol.SM_TAKEON_FAIL, param, 0, 0, sd.Player.ID)
 		return
 	}
 
 	logger.Info("Player take on item",
 		zap.String("player", sd.Player.Name),
 		zap.Uint16("bagIndex", param),
-		zap.String("item", item.GetItemByIndex(int(bagItem.Index)).Name),
 	)
 
 	sendMessage(sess, protocol.SM_TAKEON_OK, param, 0, 0, sd.Player.ID)
+	sendAbility(sess, sd.Player)
+	sendSubAbility(sess, sd.Player)
+	sendBagItems(sess, sd.Player)
 }
 
 func handleTakeOffItem(sess *network.GateSession, sd *SessionData, param uint16) {
 	if sd == nil || sd.Player == nil {
+		return
+	}
+
+	if !sd.Player.TakeOffItem(int(param)) {
+		logger.Debug("Take off: failed", zap.String("player", sd.Player.Name), zap.Uint16("position", param))
+		sendMessage(sess, protocol.SM_TAKEOFF_FAIL, param, 0, 0, sd.Player.ID)
 		return
 	}
 
@@ -887,6 +860,9 @@ func handleTakeOffItem(sess *network.GateSession, sd *SessionData, param uint16)
 	)
 
 	sendMessage(sess, protocol.SM_TAKEOFF_OK, param, 0, 0, sd.Player.ID)
+	sendAbility(sess, sd.Player)
+	sendSubAbility(sess, sd.Player)
+	sendBagItems(sess, sd.Player)
 }
 
 func handleDropItem(sess *network.GateSession, sd *SessionData, param uint16) {
@@ -915,7 +891,20 @@ func handleDropItem(sess *network.GateSession, sd *SessionData, param uint16) {
 
 	userItem := actor.ToUserItem(actorItem)
 	userItem.MakeIndex = item.DefaultItemManager.GetNextIndex()
-	item.DefaultItemManager.DropItem(userItem, sd.Player.MapName, sd.Player.X, sd.Player.Y, sd.Player.ID, true)
+	if attr := item.GetItemByIndex(int(userItem.Index)); attr != nil {
+		userItem.Name = attr.Name
+	}
+
+	dropInfo := &item.ItemDrop{
+		Item:    userItem,
+		MapName: sd.Player.MapName,
+		X:       sd.Player.X,
+		Y:       sd.Player.Y,
+		OwnerID: sd.Player.ID,
+		CanPick: true,
+	}
+	item.DefaultItemManager.AddItem(dropInfo)
+	actor.BroadcastItemShow(dropInfo)
 
 	logger.Info("Item dropped",
 		zap.String("player", sd.Player.Name),
@@ -1285,28 +1274,6 @@ func handleOpenGuildDlg(sess *network.GateSession, sd *SessionData) {
 	sendMessage(sess, protocol.SM_OPENGUILDDLG, 0, 0, 0, sd.Player.GuildID)
 }
 
-func handleGuildAddMember(sess *network.GateSession, sd *SessionData, body []byte) {
-	if sd == nil || sd.Player == nil || len(body) < 30 {
-		return
-	}
-
-	targetName := string(body[:30])
-	logger.Debug("Guild add member", zap.String("player", sd.Player.Name), zap.String("target", targetName))
-
-	sendMessage(sess, protocol.SM_GUILDADDMEMBER_OK, 0, 0, 0, 0)
-}
-
-func handleGuildDelMember(sess *network.GateSession, sd *SessionData, body []byte) {
-	if sd == nil || sd.Player == nil || len(body) < 30 {
-		return
-	}
-
-	targetName := string(body[:30])
-	logger.Debug("Guild del member", zap.String("player", sd.Player.Name), zap.String("target", targetName))
-
-	sendMessage(sess, protocol.SM_GUILDDELMEMBER_OK, 0, 0, 0, 0)
-}
-
 func sendMerchantSayMsg(sess *network.GateSession, text string) {
 	msg := make([]byte, 14+2+len(text))
 	data := msg[14:]
@@ -1431,19 +1398,26 @@ func broadcastMessage(target actor.Actor, ident uint16, param, tag, series uint1
 
 func attackTarget(attacker *actor.Player, targetParam uint16) {
 	targetID := int32(targetParam)
+
+	damage := attacker.AddAbility.DC/2 + attacker.Level/5 + 1
+	if damage < 1 {
+		damage = 1
+	}
+
+	if mon := actor.GetMonsterManager().GetMonster(targetID); mon != nil && mon.Alive {
+		mon.StruckBy(attacker, damage)
+		return
+	}
+
 	target := PlayerMgr.GetPlayer(targetID)
 	if target == nil {
 		return
 	}
 
-	damage := attacker.Ability.DC / 2
-	if damage < 1 {
-		damage = 1
-	}
-
 	target.AddHP(-damage)
+	target.BroadcastStruck(damage)
 
-	if !target.IsAlive() {
+	if target.GetHP() <= 0 {
 		killedPlayer(attacker, target)
 	}
 }
@@ -1454,15 +1428,7 @@ func killedPlayer(killer, victim *actor.Player) {
 		zap.String("victim", victim.Name),
 	)
 
-	victim.PKPoint += 100
-
-	victim.MapName = "0"
-	victim.X = 289
-	victim.Y = 618
-	victim.HP = victim.MaxHP / 2
-	victim.MP = victim.MaxMP / 2
-
-	victim.BagItems = make(actor.TBagItems, 0)
+	victim.Die(killer)
 }
 
 func savePlayerData(player *actor.Player) {
