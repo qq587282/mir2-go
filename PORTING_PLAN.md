@@ -768,6 +768,10 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
 - 地图标记：`Envir\MapInfo.txt`（423 张）
 - 怪物掉落：`Envir\MonItems\*.txt`（272 个文件、7367 条，`数量/概率 物品名 [数量]` 格式，gold 单独处理）
 - 其他：`ItemBox/UnbindList/GroupItems/Robot/StartPoint/GuardList/MonSayMsg/MapQuest/MapMagicEvent/Merchant/Npcs/MiniMap`
+- NPC：`Npcs.txt` + `Merchant.txt` 共 189 个，脚本来自 `Npc_def`（18 个）与 `Market_def`（280 个）；
+  NPC 通过 `SM_TURN` + `TCharDesc` 广播出现，点击后执行对应脚本
+- 出生点：`StartPoint.txt`（7 张地图），新建/临时角色随机取点
+- 25 个 GBK 编码文本（`ItemBox/MapInfo/MonSayMsg/Robot/StartPoint`、部分 `Market_def`/`Npc_def`/`MonItems`）已转为 UTF-8
 
 代码改动：
 

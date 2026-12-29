@@ -21,6 +21,7 @@ type TNormNpc struct {
 	ScriptFile string
 	IsCastle   bool
 	Castle     interface{}
+	Appr       uint16
 
 	ScriptList []string
 	ScriptCmd  []int
@@ -70,10 +71,17 @@ func (n *TNormNpc) ProcessCheckTime() {
 }
 
 func (n *TNormNpc) GetFeature() int32 {
-	feature := int32(0)
-	feature |= int32(n.Direction) << 16
-	feature |= 0x02000000
-	return feature
+	return int32(uint32(n.Appr)<<16) | int32(n.RaceServer)
+}
+
+// GetCharDesc 构造 NPC 外观描述（客户端用 SM_TURN 显示）。
+func (n *TNormNpc) GetCharDesc() *protocol.TCharDesc {
+	return &protocol.TCharDesc{
+		Feature: n.GetFeature(),
+		Level:   0,
+		HP:      0,
+		MaxHP:   0,
+	}
 }
 
 func (n *TNormNpc) UserSelect(player *actor.Player, npc *TNormNpc, data string) bool {

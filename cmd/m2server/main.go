@@ -133,6 +133,8 @@ func main() {
 	PlayerMgr = actor.NewPlayerManager()
 	NpcMgr = npc.NewNPCManager()
 	initDefaultNPCs()
+	loadNpcs()
+	loadStartPoints()
 	initCastleNPCOnStartup()
 	Sessions = make(map[int32]*SessionData)
 	SessionMap = make(map[int]string)
@@ -824,6 +826,11 @@ func handleNewChar(sess *network.GateSession, sd *SessionData, body []byte) {
 		return
 	}
 
+	startX, startY := 289, 618
+	if x, y, ok := randomStartPoint("0"); ok {
+		startX, startY = x, y
+	}
+
 	newChar := &db.Character{
 		Name:    name,
 		Job:     actor.Job(job),
@@ -832,8 +839,8 @@ func handleNewChar(sess *network.GateSession, sd *SessionData, body []byte) {
 		Level:   1,
 		Gold:    0,
 		MapName: "0",
-		X:       289,
-		Y:       618,
+		X:       startX,
+		Y:       startY,
 		HP:      100,
 		MP:      100,
 		Exp:     0,
@@ -911,14 +918,18 @@ func handleSelChar(sess *network.GateSession, sd *SessionData, body []byte) {
 
 	if char == nil {
 		logger.Info("Character not found, creating temp character", zap.String("name", name))
+		startX, startY := 289, 618
+		if x, y, ok := randomStartPoint("0"); ok {
+			startX, startY = x, y
+		}
 		char = &db.Character{
 			Name:    name,
 			Job:     0,
 			Gender:  0,
 			Level:   1,
 			MapName: "0",
-			X:       289,
-			Y:       618,
+			X:       startX,
+			Y:       startY,
 			HP:      100,
 			MP:      100,
 		}
@@ -929,8 +940,8 @@ func handleSelChar(sess *network.GateSession, sd *SessionData, body []byte) {
 	player.Gender = actor.Gender(char.Gender)
 	player.Level = char.Level
 	player.MapName = "0"
-	player.X = 289
-	player.Y = 618
+	player.X = char.X
+	player.Y = char.Y
 	player.HP = int32(char.HP)
 	player.MP = int32(char.MP)
 	player.Gold = char.Gold

@@ -51,6 +51,6 @@
 1/500   HexagonalRing
 1/500   LeatherGlove
 1/500   SilverBracelet
-1/500   °­Ã¶ÆÈÁö
+1/500   ç¢æšè¿«ç˜¤
 1/500   HornRing
 1/500   LargeBracelet

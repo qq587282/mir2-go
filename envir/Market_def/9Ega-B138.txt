@@ -1,0 +1,54 @@
+;Info [ Npc Name{GambleWoman} X=10 Y=6 MapName={Ratroom} ]
+
+;NPC Release 1 (2003) By Geoff
+;99% Translated NPCs Including Quests
+
+[@main]
+#IF
+check [799] 0
+#ACT
+goto @main-1
+BreakTimeRecall
+#ELSESAY
+寸脚篮 10盒悼救 NPC甫 零甸肺 何磐 备窍矫瘤 给窍继焙夸 \
+寸脚狼 瓷仿捞 狼缴胶反嚼聪促. \ 
+促矫 贸澜 何磐 矫累秦 林技夸. \ \
+<Close/@quit>
+
+[@main-1]
+#IF
+#SAY
+Hey <$USERNAME>\
+This is room 38\
+There is a mass rat spawn...\
+And you must help my freind, she is inside\
+Save her from her rats\ \
+<OK!/@race>
+
+[@Quit]
+#IF
+#ACT
+SET [799] 0
+map B011
+
+[@race]
+#IF
+checkhum T138 1
+#SAY
+There is already someone inside, wait.\ \
+<Grr/@exit>
+#ELSEACT
+goto @next
+
+[@next]
+#IF
+#ACT
+SET [799] 1
+Monclear T138
+Param1 T138
+Param2 10
+Param3 20
+MonGen BigRat 20 10
+TimeRecall 10
+map T138
+

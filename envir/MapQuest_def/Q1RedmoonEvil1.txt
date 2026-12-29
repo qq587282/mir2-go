@@ -1,0 +1,13 @@
+[@main]
+#IF
+check [410] 1
+#ACT
+break
+
+#IF
+check [409] 1
+#SAY
+That's strange. It's just what master \
+Thunderman said to me? \
+#ACT
+SET [410] 1

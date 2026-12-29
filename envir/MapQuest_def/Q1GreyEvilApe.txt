@@ -1,0 +1,18 @@
+[@main]
+#IF
+check [413] 1
+#ACT
+break
+
+#IF
+random 5
+check [412] 1
+#SAY
+That's unbelievable! \
+A heart is beating on its own... \
+my owns beat will be hidden by that hearts \
+then I can get RedMoonSword... \ \ 
+
+#ACT
+give EvilApeHeart 1
+SET [413] 1

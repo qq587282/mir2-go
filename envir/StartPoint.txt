@@ -1,4 +1,4 @@
-;Map×	X 	Y    SPEAKAG SIZERANGE RINGTYPE PKZONE PKFIRE 
+;Mapï¿½	X 	Y    SPEAKAG SIZERANGE RINGTYPE PKZONE PKFIRE 
 0       288    616     0       6        0      0       0
 0       650    629     0       6        0      0       0
 0       331    269     0       8        0      0       0

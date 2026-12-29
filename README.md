@@ -1218,6 +1218,9 @@ Decoded (31 bytes): ...
 | 地图标记 | `Envir\MapInfo.txt` | 423 张地图 |
 | 怪物掉落 | `Envir\MonItems\*.txt` | 272 个文件、7367 条掉落 |
 | 其他配置 | `ItemBox/UnbindList/GroupItems/Robot/StartPoint/GuardList/MonSayMsg/MapQuest/MapMagicEvent/Merchant/Npcs/MiniMap` | 已复制到 `envir/` |
+| NPC | `Envir\Npcs.txt` + `Envir\Merchant.txt` | 189 个 NPC（含商店/传送/管理员） |
+| NPC 脚本 | `Envir\Npc_def`、`Envir\Market_def` | 18 + 280 个脚本 |
+| 出生点 | `Envir\StartPoint.txt` | 7 张地图的出生点 |
 
 - 地图格式：52 字节 `TMapHeader` + 每格 12 字节 `TMapUnitInfo`（先 X 后 Y），与源码 `Envir.pas` 一致
 - `StdItems`/`Magic`/`Monster` 表通过 ADO 导出为 UTF-8 CSV：`envir/StdItem.txt`、`envir/Magic.txt`、`envir/Monster.txt`

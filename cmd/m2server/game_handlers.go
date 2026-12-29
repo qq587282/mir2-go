@@ -12,6 +12,7 @@ import (
 	"github.com/mir2go/mir2/pkg/game/actor"
 	"github.com/mir2go/mir2/pkg/game/guild"
 	"github.com/mir2go/mir2/pkg/game/item"
+	"github.com/mir2go/mir2/pkg/game/npc"
 	"github.com/mir2go/mir2/pkg/game/pet"
 	"github.com/mir2go/mir2/pkg/game/ranking"
 	"github.com/mir2go/mir2/pkg/game/skill"
@@ -131,6 +132,21 @@ func buildActorAppearPacket(mon *actor.TMonster) []byte {
 	return data
 }
 
+func buildNPCAppearPacket(np *npc.TNormNpc) []byte {
+	msg := &protocol.TDefaultMessage{
+		Recog:  np.ID,
+		Ident:  protocol.SM_TURN,
+		Param:  uint16(np.X),
+		Tag:    uint16(np.Y),
+		Series: uint16(np.Direction),
+	}
+
+	data := make([]byte, 0, protocol.SizeDefaultMessage+20)
+	data = append(data, msg.Pack()...)
+	data = append(data, np.GetCharDesc().Pack()...)
+	return data
+}
+
 func sendMapObjects(sess *network.GateSession, player *actor.Player) {
 	m := MapMgr.GetMap(player.MapName)
 	if m == nil {
@@ -146,6 +162,17 @@ func sendMapObjects(sess *network.GateSession, player *actor.Player) {
 			continue
 		}
 		sess.Send(network.EncodePacket(buildActorAppearPacket(mon)))
+	}
+
+	for _, obj := range m.GetNPCs() {
+		np, ok := obj.(*npc.TNormNpc)
+		if !ok || np == nil {
+			continue
+		}
+		if abs(np.X-player.X) > 12 || abs(np.Y-player.Y) > 12 {
+			continue
+		}
+		sess.Send(network.EncodePacket(buildNPCAppearPacket(np)))
 	}
 
 	for _, obj := range m.GetHeroes() {

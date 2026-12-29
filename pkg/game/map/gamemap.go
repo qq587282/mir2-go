@@ -216,6 +216,17 @@ func (m *GameMap) AddNPC(obj MapObject) {
 	m.NPCs[obj.GetID()] = obj
 }
 
+func (m *GameMap) GetNPCs() []MapObject {
+	m.Objects.RLock()
+	defer m.Objects.RUnlock()
+
+	result := make([]MapObject, 0, len(m.NPCs))
+	for _, obj := range m.NPCs {
+		result = append(result, obj)
+	}
+	return result
+}
+
 func (m *GameMap) DelNPC(id int32) {
 	m.Objects.Lock()
 	defer m.Objects.Unlock()

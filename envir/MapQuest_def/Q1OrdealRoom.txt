@@ -1,0 +1,18 @@
+[@main]
+#IF
+check [408] 1
+#ACT
+break
+
+#IF
+check [405] 1
+#ACT
+break
+
+#IF
+check [404] 1
+#ACT
+SET [405] 1
+#ELSESAY
+(Why can't I get in this room??? ...) \ \
+
