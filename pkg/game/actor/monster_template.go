@@ -1,6 +1,12 @@
 package actor
 
 import (
+	"bytes"
+	"encoding/csv"
+	"io"
+	"os"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,8 +30,12 @@ type MonsterTemplate struct {
 	Exp         uint32
 	Gold        int32
 	Speed       int
+	HitRate     int
 	WalkSpeed   int
 	RunSpeed    int
+	WalkStep    int
+	WalkWait    int
+	AttackSpeed int
 	ViewRange   int
 	AttackRange int
 	AirRange    int
@@ -58,6 +68,119 @@ func (db *MonsterTemplateDB) Add(t *MonsterTemplate) {
 	db.Mutex.Lock()
 	defer db.Mutex.Unlock()
 	db.Templates[t.Name] = t
+}
+
+// LoadFromFile 从文本表加载怪物模板（对应源码 LocalDB.LoadMonsterDB）。
+// 表头：Name,Race,Appr,Lvl,HP,MP,AC,MAC,DC,DCMAX,MC,SC,Exp,SPEED,HIT,WALK_SPD,...
+func (db *MonsterTemplateDB) LoadFromFile(path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+
+	reader := csv.NewReader(bytes.NewReader(data))
+	reader.FieldsPerRecord = -1
+	reader.TrimLeadingSpace = true
+	reader.Comma = detectMonsterDelimiter(data)
+
+	templates := make(map[string]*MonsterTemplate)
+	var header []string
+	for {
+		record, err := reader.Read()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		if len(record) == 0 {
+			continue
+		}
+
+		if header == nil {
+			header = make([]string, len(record))
+			for i, col := range record {
+				header[i] = strings.ToLower(strings.TrimSpace(col))
+			}
+			continue
+		}
+
+		row := make(map[string]string, len(header))
+		for i, col := range header {
+			if i < len(record) {
+				row[col] = record[i]
+			}
+		}
+
+		name := strings.TrimSpace(row["name"])
+		if name == "" {
+			continue
+		}
+
+		walkSpeed := atoiDefault(row["walk_spd"], 500)
+		if walkSpeed < 200 {
+			walkSpeed = 200
+		}
+		walkStep := atoiDefault(row["walkstep"], 1)
+		if walkStep < 1 {
+			walkStep = 1
+		}
+
+		templates[name] = &MonsterTemplate{
+			Name:        name,
+			Race:        byte(atoiDefault(row["race"], int(RACE_MONSTER))),
+			Appr:        uint16(atoiDefault(row["appr"], 0)),
+			Level:       int32(atoiDefault(row["lvl"], 1)),
+			HP:          int32(atoiDefault(row["hp"], 100)),
+			MP:          int32(atoiDefault(row["mp"], 0)),
+			AC:          int32(atoiDefault(row["ac"], 0)),
+			MAC:         int32(atoiDefault(row["mac"], 0)),
+			DC:          int32(atoiDefault(row["dc"], 0)),
+			MaxDC:       int32(atoiDefault(row["dcmax"], 0)),
+			MC:          int32(atoiDefault(row["mc"], 0)),
+			SC:          int32(atoiDefault(row["sc"], 0)),
+			Exp:         uint32(atoiDefault(row["exp"], 0)),
+			Speed:       atoiDefault(row["speed"], 0),
+			HitRate:     atoiDefault(row["hit"], 0),
+			WalkSpeed:   walkSpeed,
+			WalkStep:    walkStep,
+			WalkWait:    atoiDefault(row["walkwait"], 600),
+			AttackSpeed: atoiDefault(row["attack_spd"], 1000),
+			ViewRange:   6,
+			AttackRange: 1,
+			Undead:      atoiDefault(row["undead"], 0) != 0,
+		}
+	}
+
+	if len(templates) == 0 {
+		return os.ErrInvalid
+	}
+
+	db.Mutex.Lock()
+	db.Templates = templates
+	db.Mutex.Unlock()
+	return nil
+}
+
+func detectMonsterDelimiter(data []byte) rune {
+	for _, line := range strings.SplitN(string(data), "\n", 2) {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		if strings.Count(line, "\t") > strings.Count(line, ",") {
+			return '\t'
+		}
+		return ','
+	}
+	return ','
+}
+
+func atoiDefault(s string, def int) int {
+	v, err := strconv.Atoi(strings.TrimSpace(s))
+	if err != nil {
+		return def
+	}
+	return v
 }
 
 func (db *MonsterTemplateDB) Get(name string) *MonsterTemplate {
@@ -236,6 +359,10 @@ func NewMonsterFromTemplate(name string) *TMonster {
 	mon.RunSpeed = tpl.RunSpeed
 	mon.AttackRange = tpl.AttackRange
 	mon.ViewRange = tpl.ViewRange
+	mon.HitRate = tpl.HitRate
+	mon.WalkStep = tpl.WalkStep
+	mon.WalkWait = tpl.WalkWait
+	mon.HitSpeed = tpl.AttackSpeed
 	mon.Undead = tpl.Undead
 	mon.NoDropItem = tpl.NoDropItem
 	mon.NoGold = tpl.NoGold

@@ -36,6 +36,30 @@ func TestLoadStdItemsFromTextTabSeparated(t *testing.T) {
 	}
 }
 
+func TestLoadStdItemsFromTextKeepsIdxAndDerivesType(t *testing.T) {
+	prev := append([]ItemAttr(nil), StdItemList...)
+	t.Cleanup(func() { replaceStdItems(prev) })
+
+	sample := "Idx,Name,StdMode,Shape,Weight,Looks,DuraMax,AC,MAC,DC,MC,SC,CC,Need,NeedLevel,Price,AniCount,Desc\n" +
+		"123,索引武器,5,1,10,13000,40,0,0,7,0,0,0,0,20,9000,0,保留索引\n"
+
+	path := filepath.Join(t.TempDir(), "StdItem.txt")
+	if err := os.WriteFile(path, []byte(sample), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if err := LoadStdItemsFromText(path); err != nil {
+		t.Fatalf("load: %v", err)
+	}
+
+	item := GetItemByIndex(123)
+	if item == nil {
+		t.Fatal("item index 123 should be preserved")
+	}
+	if item.ItemType != ItemTypeWeapon {
+		t.Fatalf("weapon type should be derived, got %d", item.ItemType)
+	}
+}
+
 func TestLoadStdItemsFromText(t *testing.T) {
 	prev := append([]ItemAttr(nil), StdItemList...)
 	t.Cleanup(func() { replaceStdItems(prev) })

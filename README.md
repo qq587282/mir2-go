@@ -1204,6 +1204,36 @@ Decoded (31 bytes): ...
   `CM_SELCHR → SM_STARTPLAY/SM_LOGON/SM_ABILITY/SM_SENDMYMAGIC/背包`、
   `CM_TURN → SM_TURN`、`CM_WALK → SM_WALK`、`CM_HIT → SM_HIT`
 
+## 真实数据接入 (2026-12-29)
+
+从 `mirserver\Mir200`（LOMCN 引擎）接入真实数据：
+
+| 数据 | 来源 | 结果 |
+| --- | --- | --- |
+| 地图 | `Mir200\Map\*.map` | 746 个地图文件 |
+| 物品 | `Envir\Database.mdb` → `StdItems` 表 | 908 条 |
+| 技能 | `Database.mdb` → `Magic` 表 | 110 条 |
+| 怪物 | `Database.mdb` → `Monster` 表 | 336 种 |
+| 刷新点 | `Envir\MonGen.txt` | 4495 个 |
+| 地图标记 | `Envir\MapInfo.txt` | 423 张地图 |
+| 其他配置 | `ItemBox/UnbindList/GroupItems/Robot/StartPoint/GuardList/MonSayMsg/MapQuest/MapMagicEvent/Merchant/Npcs/MiniMap` | 已复制到 `envir/` |
+
+- 地图格式：52 字节 `TMapHeader` + 每格 12 字节 `TMapUnitInfo`（先 X 后 Y），与源码 `Envir.pas` 一致
+- `StdItems`/`Magic`/`Monster` 表通过 ADO 导出为 UTF-8 CSV：`envir/StdItem.txt`、`envir/Magic.txt`、`envir/Monster.txt`
+- 物品文本表支持 `Idx` 列（保留数据库索引）与 `ItemType` 推导（按 StdMode）
+- 怪物文本表支持 `WALK_SPD/WalkStep/WalkWait/ATTACK_SPD/HIT` 等字段
+- 启动时扫描 `maps/` 目录加载全部地图，并按大小写不敏感方式解析地图名
+
+实测：启动加载 744 张地图、336 种怪物、4495 个刷新点、908 件物品、110 个技能，运行后生成 **7,700+ 怪物**，内存约 450 MB。
+
+`maps/` 已加入 `.gitignore`（约 242 MB），需要真实地图时把原服务端 `Map` 目录链接过来：
+
+```bat
+mklink /J D:\code\mir2-go\maps "G:\...\Mir200\Map"
+```
+
+没有地图文件时，未加载的地图会退化为 1000×1000 默认地图，`MonGen.txt` 中该地图的刷新点会被跳过（不会撑爆内存）。
+
 ## 许可证
 
 MIT License - 详见 [LICENSE](LICENSE) 文件

@@ -3,6 +3,7 @@ package gamemap
 import (
 	"encoding/binary"
 	"os"
+	"strings"
 	"sync"
 )
 
@@ -28,9 +29,8 @@ type TMapUnitInfo struct {
 }
 
 type TMapCellInfo struct {
-	Flag    byte
-	Info    TMapUnitInfo
-	ObjList []*MapObject
+	Flag byte
+	Info TMapUnitInfo
 }
 
 type MapObject interface {
@@ -46,7 +46,7 @@ type GameMap struct {
 	FileName string
 	Width    int
 	Height   int
-	Cells    [][]*TMapCellInfo
+	Cells    [][]TMapCellInfo
 	Objects  sync.RWMutex
 	Players  map[int32]MapObject
 	NPCs     map[int32]MapObject
@@ -82,16 +82,23 @@ func NewGameMap(name, filename string) *GameMap {
 }
 
 func (m *GameMap) LoadFromFile(filename string) error {
-	file, err := os.Open(filename)
+	data, err := os.ReadFile(filename)
 	if err != nil {
 		return m.createDefaultMap()
 	}
-	defer file.Close()
 
-	header := TMapHeader{}
-	if err := binary.Read(file, binary.LittleEndian, &header); err != nil {
+	if len(data) < 52 {
 		return m.createDefaultMap()
 	}
+
+	header := TMapHeader{
+		Width:      binary.LittleEndian.Uint16(data[0:2]),
+		Height:     binary.LittleEndian.Uint16(data[2:4]),
+		Version:    data[4],
+		UpdateDate: int64(binary.LittleEndian.Uint64(data[19:27])),
+	}
+	copy(header.Title[:], data[5:19])
+	copy(header.Reserved[:], data[27:52])
 
 	m.Header = header
 	m.Width = int(header.Width)
@@ -101,14 +108,28 @@ func (m *GameMap) LoadFromFile(filename string) error {
 		return m.createDefaultMap()
 	}
 
-	m.Cells = make([][]*TMapCellInfo, m.Width)
+	need := 52 + m.Width*m.Height*12
+	if len(data) < need {
+		return m.createDefaultMap()
+	}
+
+	m.Cells = make([][]TMapCellInfo, m.Width)
+	offset := 52
 	for i := 0; i < m.Width; i++ {
-		m.Cells[i] = make([]*TMapCellInfo, m.Height)
+		row := make([]TMapCellInfo, m.Height)
 		for j := 0; j < m.Height; j++ {
-			info := TMapUnitInfo{}
-			if err := binary.Read(file, binary.LittleEndian, &info); err != nil {
-				return m.createDefaultMap()
+			info := TMapUnitInfo{
+				BkImg:      binary.LittleEndian.Uint16(data[offset : offset+2]),
+				MidImg:     binary.LittleEndian.Uint16(data[offset+2 : offset+4]),
+				FrImg:      binary.LittleEndian.Uint16(data[offset+4 : offset+6]),
+				DoorIndex:  data[offset+6],
+				DoorOffset: data[offset+7],
+				AniFrame:   data[offset+8],
+				AniTick:    data[offset+9],
+				Area:       data[offset+10],
+				Light:      data[offset+11],
 			}
+			offset += 12
 
 			flag := byte(0)
 			if info.BkImg&0x8000 != 0 {
@@ -118,12 +139,9 @@ func (m *GameMap) LoadFromFile(filename string) error {
 				flag = 2
 			}
 
-			m.Cells[i][j] = &TMapCellInfo{
-				Flag:    flag,
-				Info:    info,
-				ObjList: make([]*MapObject, 0, 4),
-			}
+			row[j] = TMapCellInfo{Flag: flag, Info: info}
 		}
+		m.Cells[i] = row
 	}
 
 	return nil
@@ -135,15 +153,9 @@ func (m *GameMap) createDefaultMap() error {
 	m.Header.Width = uint16(m.Width)
 	m.Header.Height = uint16(m.Height)
 
-	m.Cells = make([][]*TMapCellInfo, m.Width)
+	m.Cells = make([][]TMapCellInfo, m.Width)
 	for i := 0; i < m.Width; i++ {
-		m.Cells[i] = make([]*TMapCellInfo, m.Height)
-		for j := 0; j < m.Height; j++ {
-			m.Cells[i][j] = &TMapCellInfo{
-				Flag:    0,
-				ObjList: make([]*MapObject, 0, 4),
-			}
-		}
+		m.Cells[i] = make([]TMapCellInfo, m.Height)
 	}
 
 	return nil
@@ -157,8 +169,7 @@ func (m *GameMap) CanWalk(x, y int) bool {
 	if x < 0 || x >= m.Width || y < 0 || y >= m.Height {
 		return false
 	}
-	cell := m.Cells[x][y]
-	return cell != nil && cell.Flag == 0
+	return m.Cells[x][y].Flag == 0
 }
 
 func (m *GameMap) CanFly(x, y int) bool {
@@ -184,7 +195,7 @@ func (m *GameMap) GetCell(x, y int) *TMapCellInfo {
 	if x < 0 || x >= m.Width || y < 0 || y >= m.Height {
 		return nil
 	}
-	return m.Cells[x][y]
+	return &m.Cells[x][y]
 }
 
 func (m *GameMap) AddPlayer(obj MapObject) {
@@ -331,6 +342,7 @@ func (m *GameMap) GetMonsters() []MapObject {
 
 type MapManager struct {
 	Maps       map[string]*GameMap
+	lowerNames map[string]string
 	Mutex      sync.RWMutex
 	PathFinder *PathFinder
 }
@@ -338,6 +350,7 @@ type MapManager struct {
 func NewMapManager() *MapManager {
 	return &MapManager{
 		Maps:       make(map[string]*GameMap),
+		lowerNames: make(map[string]string),
 		PathFinder: NewPathFinder(),
 	}
 }
@@ -356,13 +369,22 @@ func (mm *MapManager) LoadMap(mapName, filename string) (*GameMap, error) {
 	}
 
 	mm.Maps[mapName] = m
+	mm.lowerNames[strings.ToLower(mapName)] = mapName
 	return m, nil
 }
 
 func (mm *MapManager) GetMap(mapName string) *GameMap {
 	mm.Mutex.RLock()
 	defer mm.Mutex.RUnlock()
-	return mm.Maps[mapName]
+
+	if m, ok := mm.Maps[mapName]; ok {
+		return m
+	}
+
+	if actual, ok := mm.lowerNames[strings.ToLower(mapName)]; ok {
+		return mm.Maps[actual]
+	}
+	return nil
 }
 
 func (mm *MapManager) FindPath(mapName string, startX, startY, endX, endY int) []*PathNode {

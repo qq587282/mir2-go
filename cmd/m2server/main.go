@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -101,6 +102,7 @@ func main() {
 	MapMgr = gamemap.GetMapManager()
 
 	loadDefaultMaps()
+	loadMonsterTemplates()
 	loadMonsterGen()
 
 	initDatabase(cfg)
@@ -201,13 +203,38 @@ func gameLoop() {
 }
 
 func loadDefaultMaps() {
-	defaultMaps := []string{"0", "3", "2", "1", "0", "6", "5", "4"}
+	defaultMaps := []string{"0", "3", "2", "1", "6", "5", "4"}
+
+	entries, err := os.ReadDir("maps")
+	if err != nil {
+		logger.Warn("Map directory not found, using default maps", zap.Error(err))
+	} else {
+		loaded := 0
+		for _, entry := range entries {
+			if entry.IsDir() {
+				continue
+			}
+			ext := strings.ToLower(filepath.Ext(entry.Name()))
+			if ext != ".map" {
+				continue
+			}
+			name := strings.TrimSuffix(entry.Name(), filepath.Ext(entry.Name()))
+			if _, err := MapMgr.LoadMap(name, filepath.Join("maps", entry.Name())); err != nil {
+				continue
+			}
+			loaded++
+		}
+		if loaded > 0 {
+			logger.Info("Maps loaded", zap.Int("count", loaded))
+		}
+	}
+
 	for _, mapName := range defaultMaps {
-		_, err := MapMgr.LoadMap(mapName, "maps/"+mapName+".map")
-		if err != nil {
+		if MapMgr.GetMap(mapName) != nil {
+			continue
+		}
+		if _, err := MapMgr.LoadMap(mapName, filepath.Join("maps", mapName+".map")); err != nil {
 			logger.Warn("Failed to load map", zap.String("map", mapName), zap.Error(err))
-		} else {
-			logger.Info("Loaded map", zap.String("map", mapName))
 		}
 	}
 }

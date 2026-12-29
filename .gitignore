@@ -49,6 +49,9 @@ test_out.txt
 *.txt
 !envir/**/*.txt
 
+# Real map files (large binaries, provided separately)
+maps/
+
 # Markdown documents: only README.md and PORTING_PLAN.md are tracked
 *.md
 !README.md

@@ -26,6 +26,14 @@ func abs(v int) int {
 	return v
 }
 
+func loadMonsterTemplates() {
+	if err := actor.DefaultMonsterTemplateDB.LoadFromFile("envir/Monster.txt"); err != nil {
+		logger.Info("No Monster.txt, using built-in monster table", zap.Error(err))
+		return
+	}
+	logger.Info("Monster templates loaded", zap.Int("count", len(actor.DefaultMonsterTemplateDB.GetAll())))
+}
+
 func loadMonsterGen() {
 	mgr := actor.GetMonsterGenManager()
 	if err := mgr.LoadFromFile("envir/MonGen.txt"); err != nil {

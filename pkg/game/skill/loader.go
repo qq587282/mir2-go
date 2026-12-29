@@ -86,12 +86,28 @@ func (mm *MagicManager) LoadMagicsFromText(path string) error {
 			MagicID:     uint16(atoi(row["magicid"], 0)),
 			MagicName:   name,
 			EffectType:  parseEffectType(row["effecttype"]),
+			Effect:      uint8(atoi(row["effect"], 0)),
 			Spell:       uint16(atoi(row["spell"], 0)),
 			Power:       uint16(atoi(row["power"], 0)),
 			MaxPower:    uint16(atoi(row["maxpower"], 0)),
+			DefSpell:    uint8(atoi(row["defspell"], 0)),
+			DefPower:    uint8(atoi(row["defpower"], 0)),
+			DefMaxPower: uint8(atoi(row["defmaxpower"], 0)),
 			Job:         uint8(atoi(row["job"], 0)),
 			DelayTime:   uint32(atoi(row["delaytime"], 0)),
 			Description: strings.TrimSpace(row["description"]),
+			TrainLevel: [4]uint8{
+				uint8(atoi(row["needl1"], 0)),
+				uint8(atoi(row["needl2"], 0)),
+				uint8(atoi(row["needl3"], 0)),
+				0,
+			},
+			MaxTrain: [4]int32{
+				int32(atoi(row["l1train"], 0)),
+				int32(atoi(row["l2train"], 0)),
+				int32(atoi(row["l3train"], 0)),
+				0,
+			},
 		}
 
 		list = append(list, magic)

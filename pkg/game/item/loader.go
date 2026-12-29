@@ -109,13 +109,49 @@ func parseStdItems(reader *csv.Reader) ([]ItemAttr, error) {
 		if attr.DuraMax == 0 {
 			attr.DuraMax = 1
 		}
+		if row["itemtype"] == "" {
+			attr.ItemType = itemTypeFromStdMode(attr.StdMode)
+		}
 
-		attr.Index = nextIdx
-		nextIdx++
+		if idxText := strings.TrimSpace(row["idx"]); idxText != "" {
+			attr.Index = atoi(idxText, attr.Index)
+		} else {
+			attr.Index = nextIdx
+		}
+		if attr.Index >= nextIdx {
+			nextIdx = attr.Index + 1
+		}
 		result = append(result, attr)
 	}
 
 	return result, nil
+}
+
+// itemTypeFromStdMode 按源码 StdMode 推导装备类型（文本表未显式给出 ItemType 时使用）。
+func itemTypeFromStdMode(stdMode byte) ItemType {
+	switch stdMode {
+	case 5, 6, 9:
+		return ItemTypeWeapon
+	case 10:
+		return ItemTypeArmor
+	case 15:
+		return ItemTypeHelmet
+	case 19:
+		return ItemTypeNecklace
+	case 22:
+		return ItemTypeRing
+	case 23:
+		return ItemTypeBelt
+	case 24, 26:
+		return ItemTypeBracelet
+	case 2, 3:
+		return ItemTypePotion
+	case 4:
+		return ItemTypeConsumable
+	case 1:
+		return ItemTypeScorll
+	}
+	return ItemTypeConsumable
 }
 
 // ReplaceStdItems 用给定物品表替换内存中的物品定义（数据库加载使用）。

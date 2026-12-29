@@ -756,6 +756,28 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
 - `Player.Divorce()`：清空双方配偶并置 `Divorced`
 - 脚本命令 `MARRY <角色名>` / `DIVORCE`（`envir/Npc_*.txt` 可调用）
 
+## 45. 真实数据接入（已完成）
+
+从 `mirserver\Mir200`（LOMCN 引擎）接入真实数据：
+
+- 地图：`Map\*.map` 共 746 个文件；解析格式为 52 字节 `TMapHeader` + 12 字节/格 `TMapUnitInfo`
+- 物品：`Envir\Database.mdb` 的 `StdItems` 表 → `envir/StdItem.txt`（908 条）
+- 技能：`Magic` 表 → `envir/Magic.txt`（110 条）
+- 怪物：`Monster` 表 → `envir/Monster.txt`（336 种）
+- 刷新点：`Envir\MonGen.txt`（4495 个）
+- 地图标记：`Envir\MapInfo.txt`（423 张）
+- 其他：`ItemBox/UnbindList/GroupItems/Robot/StartPoint/GuardList/MonSayMsg/MapQuest/MapMagicEvent/Merchant/Npcs/MiniMap`
+
+代码改动：
+
+- 地图解析改为整文件读取 + 直接切片解析，`TMapCellInfo` 改为值类型（去掉未使用的 `ObjList`），内存从约 3 GB 降到约 450 MB
+- 启动扫描 `maps/` 加载全部地图；地图名大小写不敏感
+- 文本表加载支持 `Idx` 列、逗号/制表符自动识别、`ItemType` 按 `StdMode` 推导
+- 魔法文本表支持 `Effect/DefSpell/DefPower/DefMaxPower/NeedL1..3/L1Train..3`
+- 新增 `MonsterTemplateDB.LoadFromFile` 与 `envir/Monster.txt`
+
+实测：启动约 2 秒，加载 744 张地图/336 种怪物/4495 刷新点/908 物品/110 技能，运行后 7,700+ 怪物，RSS 约 450 MB。
+
 ## 44. 官方客户端联调修正（已完成）
 
 角色协议按 `SelectClient.pas` / `ClMain.pas` 对齐：
@@ -772,7 +794,7 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
 端到端验证（4 进程）：`loginsrv 15500`、`logingate 7000`、`rungate 7200`、`m2server 16000`
 完成 `CM_QUERYCHR`/`CM_NEWCHR`/`CM_SELCHR`/`CM_TURN`/`CM_WALK`/`CM_HIT` 全链路。
 
-## 45. 后续任务（按优先级）
+## 47. 后续任务（按优先级）
 
 ### P0 协议与基础数据
 

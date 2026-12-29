@@ -38,6 +38,38 @@ func TestLoadMagicsFromTextTabSeparated(t *testing.T) {
 	}
 }
 
+func TestLoadMagicsFromTextTrainingColumns(t *testing.T) {
+	mm := NewMagicManager()
+	mm.LoadDefaultMagics()
+	prev := mm.GetAllMagics()
+	t.Cleanup(func() { mm.ReplaceAll(prev) })
+
+	sample := "MagicID,Name,EffectType,Effect,Spell,Power,MaxPower,DefSpell,DefPower,DefMaxPower,Job,NeedL1,L1Train,NeedL2,L2Train,NeedL3,L3Train,DelayTime,Description\n" +
+		"9,训练火球,FIRE,1,15,20,40,2,3,4,1,5,100,10,200,15,300,500,训练用\n"
+
+	path := filepath.Join(t.TempDir(), "Magic.txt")
+	if err := os.WriteFile(path, []byte(sample), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if err := mm.LoadMagicsFromText(path); err != nil {
+		t.Fatalf("load: %v", err)
+	}
+
+	magic := mm.FindByName("训练火球")
+	if magic == nil {
+		t.Fatal("magic not found")
+	}
+	if magic.Effect != 1 || magic.DefSpell != 2 || magic.DefPower != 3 || magic.DefMaxPower != 4 {
+		t.Fatalf("unexpected effect fields: %+v", magic)
+	}
+	if magic.TrainLevel[0] != 5 || magic.TrainLevel[1] != 10 || magic.TrainLevel[2] != 15 {
+		t.Fatalf("unexpected train levels: %v", magic.TrainLevel)
+	}
+	if magic.MaxTrain[0] != 100 || magic.MaxTrain[1] != 200 || magic.MaxTrain[2] != 300 {
+		t.Fatalf("unexpected max train: %v", magic.MaxTrain)
+	}
+}
+
 func TestLoadMagicsFromText(t *testing.T) {
 	mm := NewMagicManager()
 	mm.LoadDefaultMagics()
