@@ -9,7 +9,7 @@ import (
 
 func TestBuildChatPacket(t *testing.T) {
 	data := buildChatPacket(protocol.SM_HEAR, 123, 0, "hello")
-	if len(data) < 14 {
+	if len(data) < protocol.SizeDefaultMessage {
 		t.Fatalf("packet too short: %d", len(data))
 	}
 
@@ -23,8 +23,8 @@ func TestBuildChatPacket(t *testing.T) {
 	if msg.Recog != 123 {
 		t.Errorf("expected recog 123, got %d", msg.Recog)
 	}
-	if string(data[14:]) != "hello" {
-		t.Errorf("expected body 'hello', got %q", string(data[14:]))
+	if string(data[protocol.SizeDefaultMessage:]) != "hello" {
+		t.Errorf("expected body 'hello', got %q", string(data[protocol.SizeDefaultMessage:]))
 	}
 }
 
@@ -59,7 +59,7 @@ func TestBroadcastHear(t *testing.T) {
 	if msg.Recog != player.ID {
 		t.Errorf("expected recog %d, got %d", player.ID, msg.Recog)
 	}
-	if string(captured[14:]) != "hello world" {
-		t.Errorf("expected body 'hello world', got %q", string(captured[14:]))
+	if string(captured[protocol.SizeDefaultMessage:]) != "hello world" {
+		t.Errorf("expected body 'hello world', got %q", string(captured[protocol.SizeDefaultMessage:]))
 	}
 }

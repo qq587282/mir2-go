@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/binary"
 	"fmt"
+	"github.com/mir2go/mir2/pkg/protocol"
 	"net"
 	"os"
 	"time"
@@ -194,7 +195,7 @@ func processResponses(conn net.Conn) {
 				switch ident {
 				case 537:
 					if len(decoded) > 14 {
-						fmt.Printf("  [SM_SERVERNAME] 服务器列表: %s\n", string(decoded[14:]))
+						fmt.Printf("  [SM_SERVERNAME] 服务器列表: %s\n", string(decoded[protocol.SizeDefaultMessage:]))
 					} else {
 						fmt.Println("  [SM_SERVERNAME] 服务器列表")
 					}
@@ -235,44 +236,25 @@ func processResponses(conn net.Conn) {
 }
 
 func encode6Bit(data []byte) string {
-	result := make([]byte, 0, len(data)*2)
-	var buffer, bits int
-
-	for i := 0; i < len(data); i++ {
-		buffer = (buffer << 8) | int(data[i])
-		bits += 8
-
-		for bits >= 6 {
-			bits -= 6
-			result = append(result, byte((buffer>>bits)&0x3F+0x3C))
-		}
-	}
-
-	if bits > 0 {
-		result = append(result, byte((buffer<<(6-bits))&0x3F+0x3C))
-	}
-
-	return string(result)
+	return protocol.EncodeBuffer(data)
 }
 
 func decode6Bit(s string) []byte {
-	result := make([]byte, 0, len(s)*6/8)
-	var buffer, bits int
-
-	for i := 0; i < len(s); i++ {
-		ch := int(s[i])
-		if ch < 0x3C {
-			continue
-		}
-		value := ch - 0x3C
-		buffer = (buffer << 6) | value
-		bits += 6
-
-		if bits >= 8 {
-			bits -= 8
-			result = append(result, byte(buffer>>bits))
-			buffer &= (1 << bits) - 1
-		}
+	result, err := protocol.DecodeBuffer(s)
+	if err != nil {
+		return nil
 	}
 	return result
+}
+
+func encodeString(s string) string {
+	return protocol.EncodeString(s)
+}
+
+func decodeString(s string) string {
+	result, err := protocol.DecodeBuffer(s)
+	if err != nil {
+		return ""
+	}
+	return string(result)
 }

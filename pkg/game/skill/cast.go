@@ -2,6 +2,7 @@ package skill
 
 import (
 	"math/rand"
+	"time"
 
 	"github.com/mir2go/mir2/pkg/game/actor"
 	gamemap "github.com/mir2go/mir2/pkg/game/map"
@@ -165,6 +166,10 @@ func manhattan(x1, y1, x2, y2 int) int {
 
 // ApplyEffect dispatches the spell effect based on its id.
 func (ms *MagicSystem) ApplyEffect(ctx *CastContext) {
+	if ms.ApplyMagicByID(ctx) {
+		return
+	}
+
 	switch ctx.Magic.MagicID {
 	case protocol.SKILL_FIREBALL, protocol.SKILL_GREATFIREBALL,
 		protocol.SKILL_FIREBOOM, protocol.SKILL_HELLFIRE,
@@ -193,6 +198,59 @@ func (ms *MagicSystem) ApplyEffect(ctx *CastContext) {
 
 	default:
 		// Non-damaging / passive skills are accepted without further effect.
+	}
+}
+
+func mapOf(mapName string) *gamemap.GameMap {
+	if mapName == "" {
+		return nil
+	}
+	return gamemap.GetMapManager().GetMap(mapName)
+}
+
+func distance(x1, y1, x2, y2 int) int {
+	dx := absInt(x1 - x2)
+	dy := absInt(y1 - y2)
+	if dx > dy {
+		return dx
+	}
+	return dy
+}
+
+func absInt(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+// pushAway 把目标沿远离来源的方向推 step 格。
+func pushAway(gm *gamemap.GameMap, source *actor.Player, target actor.Actor, step int) {
+	if gm == nil || source == nil || target == nil {
+		return
+	}
+
+	dx := target.GetX() - source.X
+	dy := target.GetY() - source.Y
+	if dx > 0 {
+		dx = 1
+	} else if dx < 0 {
+		dx = -1
+	}
+	if dy > 0 {
+		dy = 1
+	} else if dy < 0 {
+		dy = -1
+	}
+
+	for i := 0; i < step; i++ {
+		nx := target.GetX() + dx
+		ny := target.GetY() + dy
+		if !gm.CanWalk(nx, ny) {
+			return
+		}
+		target.SetX(nx)
+		target.SetY(ny)
 	}
 }
 
@@ -259,7 +317,6 @@ func (ms *MagicSystem) applySummonSkeleton(ctx *CastContext) {
 		monster = actor.NewMonster(0, "变异骷髅", 47)
 	}
 
-	monster.Master = ctx.Caster
 	monster.MapName = ctx.Caster.MapName
 	monster.X = ctx.Caster.X
 	monster.Y = ctx.Caster.Y
@@ -269,6 +326,8 @@ func (ms *MagicSystem) applySummonSkeleton(ctx *CastContext) {
 	monster.MaxHP = 100
 	monster.DC = 5
 	monster.MaxDC = 10
+
+	monster.MakeSummon(ctx.Caster, 10*time.Minute)
 
 	actor.GetMonsterManager().AddMonster(monster)
 	if gm := gamemap.GetMapManager().GetMap(ctx.Caster.MapName); gm != nil {

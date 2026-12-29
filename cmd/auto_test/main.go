@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/binary"
 	"fmt"
+	"github.com/mir2go/mir2/pkg/protocol"
 	"net"
 	"time"
 )
@@ -76,22 +77,25 @@ func testGameServer() {
 }
 
 func encode6Bit(data []byte) string {
-	result := make([]byte, 0, len(data)*2)
-	var buffer, bits int
+	return protocol.EncodeBuffer(data)
+}
 
-	for i := 0; i < len(data); i++ {
-		buffer = (buffer << 8) | int(data[i])
-		bits += 8
-
-		for bits >= 6 {
-			bits -= 6
-			result = append(result, byte((buffer>>bits)&0x3F+0x3C))
-		}
+func decode6Bit(s string) []byte {
+	result, err := protocol.DecodeBuffer(s)
+	if err != nil {
+		return nil
 	}
+	return result
+}
 
-	if bits > 0 {
-		result = append(result, byte((buffer<<(6-bits))&0x3F+0x3C))
+func encodeString(s string) string {
+	return protocol.EncodeString(s)
+}
+
+func decodeString(s string) string {
+	result, err := protocol.DecodeBuffer(s)
+	if err != nil {
+		return ""
 	}
-
 	return string(result)
 }

@@ -65,6 +65,8 @@ type GameMap struct {
 	NODRUG         bool
 	MINE           bool
 	NOPOSITIONMOVE bool
+
+	Flag TMapFlag
 }
 
 func NewGameMap(name, filename string) *GameMap {

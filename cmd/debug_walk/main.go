@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/binary"
 	"fmt"
+	"github.com/mir2go/mir2/pkg/protocol"
 	"net"
 	"time"
 )
@@ -98,12 +99,12 @@ func main() {
 }
 
 func sendPacket(conn net.Conn, ident uint16, body []byte) {
-	msg := make([]byte, 14)
+	msg := make([]byte, protocol.SizeDefaultMessage)
 	binary.LittleEndian.PutUint16(msg[4:6], ident)
 	if body != nil {
-		newMsg := make([]byte, 14+len(body))
+		newMsg := make([]byte, protocol.SizeDefaultMessage+len(body))
 		copy(newMsg, msg)
-		copy(newMsg[14:], body)
+		copy(newMsg[protocol.SizeDefaultMessage:], body)
 		msg = newMsg
 	}
 	sendM2Packet(conn, msg)
@@ -116,7 +117,7 @@ func sendSelectChar(conn net.Conn, name string) {
 }
 
 func sendWalk(conn net.Conn, x, y int) {
-	msg := make([]byte, 14)
+	msg := make([]byte, protocol.SizeDefaultMessage)
 	binary.LittleEndian.PutUint16(msg[4:6], 3011)
 	binary.LittleEndian.PutUint16(msg[6:8], uint16(x))
 	binary.LittleEndian.PutUint16(msg[8:10], uint16(y))

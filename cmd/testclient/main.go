@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/binary"
 	"fmt"
+	"github.com/mir2go/mir2/pkg/protocol"
 	"net"
 	"os"
 	"time"
@@ -113,7 +114,7 @@ func (c *Client) processPacket(data []byte) {
 		fmt.Printf("Recv: Ident=%d, Recog=%d, Param=%d, Tag=%d, Series=%d\n",
 			ident, recog, param, tag, series)
 
-		body := packet[14:]
+		body := packet[protocol.SizeDefaultMessage:]
 		if len(body) > 0 {
 			fmt.Printf("  Body (%d bytes): %v\n", len(body), body[:min(20, len(body))])
 		}
@@ -186,7 +187,7 @@ func (c *Client) testMovement() {
 }
 
 func (c *Client) sendMessage(ident uint16, recog int32, param, tag, series uint16) {
-	msg := make([]byte, 14)
+	msg := make([]byte, protocol.SizeDefaultMessage)
 	binary.LittleEndian.PutUint32(msg[0:4], uint32(recog))
 	binary.LittleEndian.PutUint16(msg[4:6], ident)
 	binary.LittleEndian.PutUint16(msg[6:8], param)
@@ -197,14 +198,14 @@ func (c *Client) sendMessage(ident uint16, recog int32, param, tag, series uint1
 }
 
 func (c *Client) sendMessageWithBody(ident uint16, recog int32, param, tag, series uint16, body []byte) {
-	msg := make([]byte, 14+len(body))
+	msg := make([]byte, protocol.SizeDefaultMessage+len(body))
 	binary.LittleEndian.PutUint32(msg[0:4], uint32(recog))
 	binary.LittleEndian.PutUint16(msg[4:6], ident)
 	binary.LittleEndian.PutUint16(msg[6:8], param)
 	binary.LittleEndian.PutUint16(msg[8:10], tag)
 	binary.LittleEndian.PutUint16(msg[10:12], series)
 
-	copy(msg[14:], body)
+	copy(msg[protocol.SizeDefaultMessage:], body)
 
 	c.sendPacket(msg)
 }

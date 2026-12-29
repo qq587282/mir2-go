@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/binary"
 	"fmt"
+	"github.com/mir2go/mir2/pkg/protocol"
 	"net"
 	"os"
 	"os/exec"
@@ -321,14 +322,14 @@ func sendLoginLoginSrv(conn net.Conn, sessionID int, account, password string) {
 // ========== M2Server 消息 ==========
 
 func sendProtocolM2(conn net.Conn) {
-	msg := make([]byte, 14)
+	msg := make([]byte, protocol.SizeDefaultMessage)
 	binary.LittleEndian.PutUint16(msg[4:6], 2000)
 	sendM2Packet(conn, msg)
 	fmt.Println("  发送: CM_PROTOCOL (2000)")
 }
 
 func sendQueryCharM2(conn net.Conn) {
-	msg := make([]byte, 14)
+	msg := make([]byte, protocol.SizeDefaultMessage)
 	binary.LittleEndian.PutUint16(msg[4:6], 100)
 	sendM2Packet(conn, msg)
 	fmt.Println("  发送: CM_QUERYCHR (100)")
@@ -338,15 +339,15 @@ func sendSelectCharM2(conn net.Conn, name string) {
 	nameBytes := make([]byte, 30)
 	copy(nameBytes, []byte(name))
 
-	msg := make([]byte, 14+len(nameBytes))
+	msg := make([]byte, protocol.SizeDefaultMessage+len(nameBytes))
 	binary.LittleEndian.PutUint16(msg[4:6], 103)
-	copy(msg[14:], nameBytes)
+	copy(msg[protocol.SizeDefaultMessage:], nameBytes)
 	sendM2Packet(conn, msg)
 	fmt.Printf("  发送: CM_SELCHR (103), name=%s\n", name)
 }
 
 func sendMovementM2(conn net.Conn, msgID uint16, x, y uint16) {
-	msg := make([]byte, 14)
+	msg := make([]byte, protocol.SizeDefaultMessage)
 	binary.LittleEndian.PutUint16(msg[4:6], msgID)
 	binary.LittleEndian.PutUint16(msg[6:8], x)
 	binary.LittleEndian.PutUint16(msg[8:10], y)
@@ -586,53 +587,6 @@ func waitEnter(reader *bufio.Reader) {
 	fmt.Println()
 }
 
-func encode6Bit(data []byte) string {
-	result := make([]byte, 0, len(data)*2)
-	var buffer, bits int
-
-	for i := 0; i < len(data); i++ {
-		buffer = (buffer << 8) | int(data[i])
-		bits += 8
-
-		for bits >= 6 {
-			bits -= 6
-			result = append(result, byte((buffer>>bits)&0x3F+0x3C))
-		}
-	}
-
-	if bits > 0 {
-		result = append(result, byte((buffer<<(6-bits))&0x3F+0x3C))
-	}
-
-	return string(result)
-}
-
-func decode6Bit(s string) []byte {
-	result := make([]byte, 0, len(s)*6/8)
-	var buffer, bits int
-
-	for i := 0; i < len(s); i++ {
-		ch := int(s[i])
-		if ch < 0x3C {
-			continue
-		}
-		value := ch - 0x3C
-		buffer = (buffer << 6) | value
-		bits += 6
-
-		if bits >= 8 {
-			bits -= 8
-			result = append(result, byte(buffer>>bits))
-			buffer &= (1 << bits) - 1
-		}
-	}
-	return result
-}
-
-func encodeString(s string) string {
-	return encode6Bit([]byte(s))
-}
-
 func clearScreen() {
 	switch runtime.GOOS {
 	case "windows":
@@ -644,4 +598,28 @@ func clearScreen() {
 		cmd.Stdout = os.Stdout
 		cmd.Run()
 	}
+}
+
+func encode6Bit(data []byte) string {
+	return protocol.EncodeBuffer(data)
+}
+
+func decode6Bit(s string) []byte {
+	result, err := protocol.DecodeBuffer(s)
+	if err != nil {
+		return nil
+	}
+	return result
+}
+
+func encodeString(s string) string {
+	return protocol.EncodeString(s)
+}
+
+func decodeString(s string) string {
+	result, err := protocol.DecodeBuffer(s)
+	if err != nil {
+		return ""
+	}
+	return string(result)
 }

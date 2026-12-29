@@ -2,6 +2,7 @@ package item
 
 import (
 	"sync"
+	"time"
 
 	"github.com/mir2go/mir2/pkg/protocol"
 )
@@ -142,7 +143,8 @@ type TUserItem struct {
 	Value     [14]byte
 	AddValue  [14]byte
 	AddPoint  [14]byte
-	MaxDate   int64
+	AddValue2 [14]byte
+	MaxDate   float64
 
 	BindMode   int
 	ExpireDate int64
@@ -215,6 +217,7 @@ func (iu *TUserItem) Upgrade() bool {
 var (
 	StdItemList   []ItemAttr
 	itemIndexMap  map[string]int
+	itemIDMap     map[int]int
 	looksIndexMap map[uint16]int
 	itemMutex     sync.RWMutex
 )
@@ -222,10 +225,12 @@ var (
 func init() {
 	StdItemList = loadStdItems()
 	itemIndexMap = make(map[string]int)
+	itemIDMap = make(map[int]int)
 	looksIndexMap = make(map[uint16]int)
 
 	for i, item := range StdItemList {
 		itemIndexMap[item.Name] = i
+		itemIDMap[item.Index] = i
 		looksIndexMap[item.Looks] = i
 	}
 }
@@ -314,10 +319,11 @@ func GetItemByIndex(idx int) *ItemAttr {
 	itemMutex.RLock()
 	defer itemMutex.RUnlock()
 
-	if idx >= 0 && idx < len(StdItemList) {
-		return &StdItemList[idx]
+	pos, ok := itemIDMap[idx]
+	if !ok || pos < 0 || pos >= len(StdItemList) {
+		return nil
 	}
-	return nil
+	return &StdItemList[pos]
 }
 
 func GetItemByLooks(looks uint16) *ItemAttr {
@@ -344,10 +350,19 @@ func AddItem(item ItemAttr) {
 	itemMutex.Lock()
 	defer itemMutex.Unlock()
 
-	item.Index = len(StdItemList)
+	next := 0
+	for _, it := range StdItemList {
+		if it.Index >= next {
+			next = it.Index + 1
+		}
+	}
+	item.Index = next
+
 	StdItemList = append(StdItemList, item)
-	itemIndexMap[item.Name] = len(StdItemList) - 1
-	looksIndexMap[item.Looks] = len(StdItemList) - 1
+	pos := len(StdItemList) - 1
+	itemIndexMap[item.Name] = pos
+	itemIDMap[item.Index] = pos
+	looksIndexMap[item.Looks] = pos
 }
 
 func GetStdItemCount() int {
@@ -429,6 +444,35 @@ type ItemDrop struct {
 	DropTime  int64
 	OwnerID   int32
 	CanPick   bool
+
+	CreateTime time.Time
+	ProtectFor time.Duration
+	ExpiredAt  time.Time
+}
+
+const (
+	DefaultFloorItemLifetime = time.Hour
+	DefaultPickupProtect     = 2 * time.Minute
+)
+
+// CanBePickedBy 判断掉落物是否可被指定玩家拾取（含归属保护期与过期检查）。
+func (d *ItemDrop) CanBePickedBy(playerID int32, now time.Time) bool {
+	if d == nil || !d.CanPick {
+		return false
+	}
+	if !d.ExpiredAt.IsZero() && !now.Before(d.ExpiredAt) {
+		return false
+	}
+	if !d.CreateTime.IsZero() && now.Sub(d.CreateTime) >= DefaultFloorItemLifetime {
+		return false
+	}
+	if d.OwnerID != 0 && d.OwnerID != playerID {
+		if d.ProtectFor <= 0 {
+			return false
+		}
+		return now.Sub(d.CreateTime) >= d.ProtectFor
+	}
+	return true
 }
 
 type ItemManager struct {
@@ -513,15 +557,60 @@ func (im *ItemManager) GetMapItems(mapName string, x, y int) []*ItemDrop {
 	return result
 }
 
+// GetPickableItems 返回指定玩家在该坐标可以拾取的掉落物。
+func (im *ItemManager) GetPickableItems(mapName string, x, y int, playerID int32) []*ItemDrop {
+	now := time.Now()
+	items := im.GetMapItems(mapName, x, y)
+
+	result := make([]*ItemDrop, 0, len(items))
+	for _, drop := range items {
+		if drop.CanBePickedBy(playerID, now) {
+			result = append(result, drop)
+		}
+	}
+	return result
+}
+
+// ClearExpired 清理超过存活时间或已到期的掉落物，返回清理数量。
+func (im *ItemManager) ClearExpired(now time.Time) int {
+	im.Mutex.Lock()
+	defer im.Mutex.Unlock()
+
+	removed := 0
+	for id, drop := range im.Items {
+		if drop == nil {
+			delete(im.Items, id)
+			removed++
+			continue
+		}
+		if !drop.ExpiredAt.IsZero() && !now.Before(drop.ExpiredAt) {
+			delete(im.Items, id)
+			removed++
+			continue
+		}
+		if !drop.CreateTime.IsZero() && now.Sub(drop.CreateTime) >= DefaultFloorItemLifetime {
+			delete(im.Items, id)
+			removed++
+		}
+	}
+	return removed
+}
+
 func (im *ItemManager) DropItem(item *TUserItem, mapName string, x, y int, ownerID int32, canPick bool) int32 {
 	drop := &ItemDrop{
-		Item:     item,
-		MapName:  mapName,
-		X:        x,
-		Y:        y,
-		DropTime: 0,
-		OwnerID:  ownerID,
-		CanPick:  canPick,
+		Item:       item,
+		MapName:    mapName,
+		X:          x,
+		Y:          y,
+		DropTime:   time.Now().Unix(),
+		OwnerID:    ownerID,
+		CanPick:    canPick,
+		CreateTime: time.Now(),
+		ProtectFor: DefaultPickupProtect,
+	}
+
+	if item != nil && item.AddValue[0] == 1 && item.MaxDate > 0 {
+		drop.ExpiredAt = protocol.DoubleToDateTime(item.MaxDate)
 	}
 
 	return im.AddItem(drop)

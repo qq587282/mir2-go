@@ -1,0 +1,35 @@
+; QFunction-0.txt —— 功能触发脚本（对应源码 g_FunctionNPC，路径 envir/Market/QFunction-0.txt）
+;
+; 标签在对应事件发生时被自动调用，未定义的标签会被忽略。
+; 可用变量：%s 角色名、%x/%y 坐标、%m 地图名。
+;
+; 触发标签一览：
+;   @StdModeFunc<AniCount>  使用 StdMode 0/1/2/3/4/7/31/49 以外的物品
+;   @TakeOn<位置>           装备物品
+;   @TakeOff<位置>          卸载物品
+;   @PlayDie                角色死亡
+;   @PlayLevelUp            角色升级
+;   @KillPlay               击杀玩家
+;   @KillMon                击杀怪物
+;   @OnKillMob(<怪物名>)    击杀指定怪物
+;   @OpenBox                开启宝箱
+;   @ButchItem              屠宰动物
+;   @DropUseItems           丢弃物品
+;   @Magic                  施法
+;   @SayMsgFilter           聊天内容过滤
+;   @OnHorse                骑马
+;   @Defeat / @Victory      决斗失败 / 胜利
+;   @GroupCreate            创建组队
+;   @GroupAddMember         加入组队
+;   @GroupDelMember         离开组队
+;   @PlayOffLine            下线
+;   @PlayReconnection       登录
+;   @MasterOK               获得英雄
+;
+; 示例：
+;
+; [@PlayLevelUp]
+; SENDMSG 6 恭喜 %s 升级了！
+;
+; [@OnKillMob(鸡)]
+; SENDMSG 6 %s 击杀了鸡。

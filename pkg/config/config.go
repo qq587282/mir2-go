@@ -18,6 +18,14 @@ type ServerConfig struct {
 	M2Server  M2Config
 	LoginSrv  LoginSrvConfig
 	DBServer  DBConfig
+	Market    MarketConfig
+}
+
+type MarketConfig struct {
+	TaxRate  int32
+	MaxCount int
+	DataDir  string
+	Def      string
 }
 
 type GateConfig struct {
@@ -28,15 +36,24 @@ type GateConfig struct {
 }
 
 type M2Config struct {
-	Enable       bool
-	IP           string
-	Port         int
-	DBServerIP   string
-	DBServerPort int
-	LoginSrvIP   string
-	LoginSrvPort int
-	GameIP       string
-	GamePort     int
+	Enable            bool
+	IP                string
+	Port              int
+	DBServerIP        string
+	DBServerPort      int
+	LoginSrvIP        string
+	LoginSrvPort      int
+	GameIP            string
+	GamePort          int
+	HomeMap           string
+	HomeX             int
+	HomeY             int
+	RedHomeMap        string
+	RedHomeX          int
+	RedHomeY          int
+	UseItemSpeed      int
+	BundleSize        int
+	DieScatterBagRate int
 }
 
 type LoginSrvConfig struct {
@@ -131,6 +148,12 @@ func GetDefaultConfig() *ServerConfig {
 			ServerList: []ServerInfo{
 				{Index: 0, Name: "Server1", IP: "127.0.0.1", Port: 7200, Show: true, Tag: "NEW"},
 			},
+		},
+		Market: MarketConfig{
+			TaxRate:  10,
+			MaxCount: 10,
+			DataDir:  "Market_SellOff",
+			Def:      "Market",
 		},
 	}
 }

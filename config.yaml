@@ -30,6 +30,21 @@ m2server:
   loginsrvport: 15500
   gameip: "0.0.0.0"
   gameport: 17200
+  homemap: "0"
+  homex: 300
+  homey: 500
+  redhomemap: "3"
+  redhomex: 300
+  redhomey: 300
+  useitemspeed: 0
+  bundlesize: 1
+  diescatterbagrate: 3
+
+market:
+  taxrate: 10
+  maxcount: 10
+  datadir: "Market_SellOff"
+  def: "Market"
 
 loginsrv:
   enable: true

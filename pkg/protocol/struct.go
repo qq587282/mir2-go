@@ -1,6 +1,9 @@
 package protocol
 
-import "encoding/binary"
+import (
+	"encoding/binary"
+	"math"
+)
 
 const (
 	GM_OPEN            = 1
@@ -46,6 +49,11 @@ func UnpackMsgHeader(data []byte) *TMsgHeader {
 	}
 }
 
+const (
+	// SizeDefaultMessage 对应 Grobal2.pas 的 TDefaultMessage（12 字节）。
+	SizeDefaultMessage = 12
+)
+
 type TDefaultMessage struct {
 	Recog  int32
 	Ident  uint16
@@ -55,19 +63,17 @@ type TDefaultMessage struct {
 }
 
 func (m *TDefaultMessage) Pack() []byte {
-	buf := make([]byte, 14)
+	buf := make([]byte, SizeDefaultMessage)
 	binary.LittleEndian.PutUint32(buf[0:4], uint32(m.Recog))
 	binary.LittleEndian.PutUint16(buf[4:6], m.Ident)
 	binary.LittleEndian.PutUint16(buf[6:8], m.Param)
 	binary.LittleEndian.PutUint16(buf[8:10], m.Tag)
 	binary.LittleEndian.PutUint16(buf[10:12], m.Series)
-	buf[12] = 0
-	buf[13] = 0
 	return buf
 }
 
 func UnpackDefaultMessage(data []byte) *TDefaultMessage {
-	if len(data) < 14 {
+	if len(data) < SizeDefaultMessage {
 		return nil
 	}
 	return &TDefaultMessage{
@@ -244,6 +250,13 @@ func (c *TServerConfig) Pack() []byte {
 	return buf
 }
 
+const (
+	ActorNameLen    = 14
+	SizeTStdItem    = 141
+	SizeTClientItem = SizeTStdItem + 8
+	SizeTUserItem   = 74
+)
+
 type TUserItem struct {
 	MakeIndex int32
 	Index     uint16
@@ -252,11 +265,12 @@ type TUserItem struct {
 	Value     [14]byte
 	AddValue  [14]byte
 	AddPoint  [14]byte
-	MaxDate   int64
+	AddValue2 [14]byte
+	MaxDate   float64
 }
 
 func (u *TUserItem) Pack() []byte {
-	buf := make([]byte, 60)
+	buf := make([]byte, SizeTUserItem)
 	binary.LittleEndian.PutUint32(buf[0:4], uint32(u.MakeIndex))
 	binary.LittleEndian.PutUint16(buf[4:6], u.Index)
 	binary.LittleEndian.PutUint16(buf[6:8], u.Dura)
@@ -264,12 +278,13 @@ func (u *TUserItem) Pack() []byte {
 	copy(buf[10:24], u.Value[:])
 	copy(buf[24:38], u.AddValue[:])
 	copy(buf[38:52], u.AddPoint[:])
-	binary.LittleEndian.PutUint64(buf[52:60], uint64(u.MaxDate))
+	copy(buf[52:66], u.AddValue2[:])
+	binary.LittleEndian.PutUint64(buf[66:74], math.Float64bits(u.MaxDate))
 	return buf
 }
 
 func UnpackTUserItem(data []byte) *TUserItem {
-	if len(data) < 60 {
+	if len(data) < SizeTUserItem {
 		return nil
 	}
 	u := &TUserItem{
@@ -277,23 +292,24 @@ func UnpackTUserItem(data []byte) *TUserItem {
 		Index:     binary.LittleEndian.Uint16(data[4:6]),
 		Dura:      binary.LittleEndian.Uint16(data[6:8]),
 		DuraMax:   binary.LittleEndian.Uint16(data[8:10]),
-		MaxDate:   int64(binary.LittleEndian.Uint64(data[52:60])),
+		MaxDate:   math.Float64frombits(binary.LittleEndian.Uint64(data[66:74])),
 	}
 	copy(u.Value[:], data[10:24])
 	copy(u.AddValue[:], data[24:38])
 	copy(u.AddPoint[:], data[38:52])
+	copy(u.AddValue2[:], data[52:66])
 	return u
 }
 
 type TClientItem struct {
-	s         TStdItem
+	Std       TStdItem
 	MakeIndex int32
 	Dura      uint16
 	DuraMax   uint16
 }
 
 func (s *TStdItem) Pack() []byte {
-	buf := make([]byte, 80)
+	buf := make([]byte, SizeTStdItem)
 	copy(buf[0:31], s.Name[:])
 	buf[31] = s.StdMode
 	buf[32] = s.Shape
@@ -314,19 +330,40 @@ func (s *TStdItem) Pack() []byte {
 	binary.LittleEndian.PutUint32(buf[68:72], uint32(s.Need))
 	binary.LittleEndian.PutUint32(buf[72:76], uint32(s.NeedLevel))
 	binary.LittleEndian.PutUint32(buf[76:80], uint32(s.Price))
+	buf[80] = s.PhysicalDamageReduct
+	buf[81] = s.MagicDamageReduct
+	buf[82] = s.IgnoreDefence
+	buf[83] = s.ReflectDamage
+	buf[84] = s.AttackDamage
+	buf[85] = s.PhysicalDefence
+	buf[86] = s.MagicDefence
+	buf[87] = s.PhysicalAttack
+	buf[88] = s.MagicAttack
+	buf[89] = s.SoulAttack
+	buf[90] = s.Blind
+	buf[91] = s.Chaos
+	buf[92] = s.BlindProtect
+	buf[93] = s.ChaosProtect
+	buf[94] = s.WalkSpeed
+	buf[95] = s.AttackSpeed2
+	binary.LittleEndian.PutUint16(buf[96:98], s.Slow)
+	copy(buf[98:105], s.Descr[:])
+	copy(buf[105:119], s.AddValue[:])
+	copy(buf[119:133], s.AddPoint[:])
+	binary.LittleEndian.PutUint64(buf[133:141], math.Float64bits(s.MaxDate))
 	return buf
 }
 
 func NewClientItem(std TStdItem, makeIndex int32, dura, duraMax uint16) *TClientItem {
-	return &TClientItem{s: std, MakeIndex: makeIndex, Dura: dura, DuraMax: duraMax}
+	return &TClientItem{Std: std, MakeIndex: makeIndex, Dura: dura, DuraMax: duraMax}
 }
 
 func (c *TClientItem) Pack() []byte {
-	buf := make([]byte, 88)
-	copy(buf[0:80], c.s.Pack())
-	binary.LittleEndian.PutUint32(buf[80:84], uint32(c.MakeIndex))
-	binary.LittleEndian.PutUint16(buf[84:86], c.Dura)
-	binary.LittleEndian.PutUint16(buf[86:88], c.DuraMax)
+	buf := make([]byte, SizeTClientItem)
+	copy(buf[0:SizeTStdItem], c.Std.Pack())
+	binary.LittleEndian.PutUint32(buf[SizeTStdItem:SizeTStdItem+4], uint32(c.MakeIndex))
+	binary.LittleEndian.PutUint16(buf[SizeTStdItem+4:SizeTStdItem+6], c.Dura)
+	binary.LittleEndian.PutUint16(buf[SizeTStdItem+6:SizeTStdItem+8], c.DuraMax)
 	return buf
 }
 
@@ -351,6 +388,181 @@ type TStdItem struct {
 	Need         int32
 	NeedLevel    int32
 	Price        int32
+
+	PhysicalDamageReduct byte
+	MagicDamageReduct    byte
+	IgnoreDefence        byte
+	ReflectDamage        byte
+	AttackDamage         byte
+	PhysicalDefence      byte
+	MagicDefence         byte
+	PhysicalAttack       byte
+	MagicAttack          byte
+	SoulAttack           byte
+	Blind                byte
+	Chaos                byte
+	BlindProtect         byte
+	ChaosProtect         byte
+	WalkSpeed            byte
+	AttackSpeed2         byte
+	Slow                 uint16
+	Descr                [7]byte
+	AddValue             [14]byte
+	AddPoint             [14]byte
+	MaxDate              float64
+}
+
+// SetPascalString writes a Delphi style short string (length byte followed by
+// the characters) into dst, truncating the text when it does not fit.
+func SetPascalString(dst []byte, s string) {
+	if len(dst) == 0 {
+		return
+	}
+	max := len(dst) - 1
+	if len(s) > max {
+		s = s[:max]
+	}
+	dst[0] = byte(len(s))
+	copy(dst[1:], s)
+}
+
+// PascalString reads a Delphi style short string from src.
+func PascalString(src []byte) string {
+	if len(src) == 0 {
+		return ""
+	}
+	n := int(src[0])
+	if n > len(src)-1 {
+		n = len(src) - 1
+	}
+	return string(src[1 : 1+n])
+}
+
+type TItemIndex struct {
+	SellType  byte
+	ItemName  [31]byte
+	MakeIndex int32
+	Price     int32
+}
+
+func (i *TItemIndex) Pack() []byte {
+	buf := make([]byte, 40)
+	buf[0] = i.SellType
+	copy(buf[1:32], i.ItemName[:])
+	binary.LittleEndian.PutUint32(buf[32:36], uint32(i.MakeIndex))
+	binary.LittleEndian.PutUint32(buf[36:40], uint32(i.Price))
+	return buf
+}
+
+func UnpackTItemIndex(data []byte) *TItemIndex {
+	if len(data) < 40 {
+		return nil
+	}
+	idx := &TItemIndex{
+		SellType:  data[0],
+		MakeIndex: int32(binary.LittleEndian.Uint32(data[32:36])),
+		Price:     int32(binary.LittleEndian.Uint32(data[36:40])),
+	}
+	copy(idx.ItemName[:], data[1:32])
+	return idx
+}
+
+func (i *TItemIndex) SetItemName(name string) {
+	SetPascalString(i.ItemName[:], name)
+}
+
+func (i *TItemIndex) GetItemName() string {
+	return PascalString(i.ItemName[:])
+}
+
+type TStoreItem struct {
+	SellType byte
+	Item     TClientItem
+}
+
+func (s *TStoreItem) Pack() []byte {
+	buf := make([]byte, 1+SizeTClientItem)
+	buf[0] = s.SellType
+	copy(buf[1:], s.Item.Pack())
+	return buf
+}
+
+const (
+	MaxStoreItems           = 15
+	SizeTStoreItem          = 1 + SizeTClientItem
+	SizeTUserStoreStateInfo = 4 + 31 + 4 + 31 + MaxStoreItems*SizeTStoreItem
+)
+
+type TUserStoreStateInfo struct {
+	RecogID   int32
+	UserName  [31]byte
+	NameColor int32
+	SellMsg   [31]byte
+	UseItems  [MaxStoreItems]TStoreItem
+}
+
+func (s *TUserStoreStateInfo) Pack() []byte {
+	buf := make([]byte, SizeTUserStoreStateInfo)
+	binary.LittleEndian.PutUint32(buf[0:4], uint32(s.RecogID))
+	copy(buf[4:35], s.UserName[:])
+	binary.LittleEndian.PutUint32(buf[35:39], uint32(s.NameColor))
+	copy(buf[39:70], s.SellMsg[:])
+	offset := 70
+	for i := 0; i < MaxStoreItems; i++ {
+		copy(buf[offset:offset+SizeTStoreItem], s.UseItems[i].Pack())
+		offset += SizeTStoreItem
+	}
+	return buf
+}
+
+func (s *TUserStoreStateInfo) SetUserName(name string) {
+	SetPascalString(s.UserName[:], name)
+}
+
+func (s *TUserStoreStateInfo) SetSellMsg(msg string) {
+	SetPascalString(s.SellMsg[:], msg)
+}
+
+// TClientBoxItem 对应 Grobal2.pas 的 TClientBoxItem（boGive + boCenter + TStdItem）。
+type TClientBoxItem struct {
+	Give    bool
+	Center  bool
+	StdItem TStdItem
+}
+
+func (b *TClientBoxItem) Pack() []byte {
+	buf := make([]byte, 2+SizeTStdItem)
+	if b.Give {
+		buf[0] = 1
+	}
+	if b.Center {
+		buf[1] = 1
+	}
+	copy(buf[2:], b.StdItem.Pack())
+	return buf
+}
+
+type TClientSellItem struct {
+	CharName     [ActorNameLen + 1]byte
+	SellDateTime float64
+	SellItem     TClientItem
+}
+
+func (c *TClientSellItem) Pack() []byte {
+	buf := make([]byte, ActorNameLen+1+8+SizeTClientItem)
+	copy(buf[0:ActorNameLen+1], c.CharName[:])
+	binary.LittleEndian.PutUint64(buf[ActorNameLen+1:ActorNameLen+9], math.Float64bits(c.SellDateTime))
+	copy(buf[ActorNameLen+9:], c.SellItem.Pack())
+	return buf
+}
+
+// SetCharName stores a Pascal style string (length prefix plus characters).
+func (c *TClientSellItem) SetCharName(name string) {
+	if len(name) > ActorNameLen {
+		name = name[:ActorNameLen]
+	}
+	c.CharName[0] = byte(len(name))
+	copy(c.CharName[1:], name)
 }
 
 type TMagic struct {
@@ -426,7 +638,7 @@ type THumMagic struct {
 
 type TQuestFlag [16]byte
 
-type TCond事变 struct {
+type TCond浜嬪彉 struct {
 	Flags [16]byte
 }
 

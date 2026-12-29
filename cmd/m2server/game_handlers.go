@@ -8,6 +8,7 @@ import (
 
 	"go.uber.org/zap"
 
+	"github.com/mir2go/mir2/pkg/game"
 	"github.com/mir2go/mir2/pkg/game/actor"
 	"github.com/mir2go/mir2/pkg/game/guild"
 	"github.com/mir2go/mir2/pkg/game/item"
@@ -109,7 +110,7 @@ func buildActorAppearPacket(mon *actor.TMonster) []byte {
 		Series: uint16(mon.Direction),
 	}
 
-	data := make([]byte, 0, 14+20)
+	data := make([]byte, 0, protocol.SizeDefaultMessage+20)
 	data = append(data, msg.Pack()...)
 	data = append(data, mon.GetCharDesc().Pack()...)
 	return data
@@ -159,6 +160,8 @@ func sendMapObjects(sess *network.GateSession, player *actor.Player) {
 		data := append(msg.Pack(), body...)
 		sess.Send(network.EncodePacket(data))
 	}
+
+	sendStoreStates(sess, player)
 }
 
 var worldTick int64
@@ -179,6 +182,36 @@ func processGameTick() {
 	}
 	if worldTick%300 == 0 {
 		refreshRankings()
+		item.DefaultItemManager.ClearExpired(time.Now())
+		getSellEngine().RemoveExpired(time.Now())
+	}
+
+	if worldTick%10 == 0 {
+		processCastle(time.Now())
+	}
+
+	if worldTick%10 == 0 {
+		processRobots(time.Now())
+	}
+
+	if worldTick%10 == 0 {
+		processPlayerStatus()
+	}
+
+	if worldTick%10 == 0 {
+		processPlayerRecover()
+	}
+
+	skill.GetMagicSystem().ProcessPending(time.Now())
+	processSeriesSpell()
+}
+
+// processPlayerStatus 每秒递减玩家状态时间并清理过期状态。
+func processPlayerStatus() {
+	for _, p := range PlayerMgr.GetAllPlayers() {
+		if p != nil {
+			p.ProcessStatus()
+		}
 	}
 }
 
@@ -258,7 +291,7 @@ func broadcastSpell(player *actor.Player, magicID uint16, x, y int) {
 		Series: effect,
 	}
 
-	data := make([]byte, 0, 14+8)
+	data := make([]byte, 0, protocol.SizeDefaultMessage+8)
 	data = append(data, msg.Pack()...)
 	data = append(data, []byte(fmt.Sprintf("%d", magicID))...)
 
@@ -458,7 +491,7 @@ func sendHeroLogon(sess *network.GateSession, hero *actor.Hero) {
 		Series: uint16(hero.Direction),
 	}
 
-	data := make([]byte, 0, 14+16)
+	data := make([]byte, 0, protocol.SizeDefaultMessage+16)
 	data = append(data, msg.Pack()...)
 	data = append(data, wl.Pack()...)
 	sess.Send(network.EncodePacket(data))
@@ -842,7 +875,7 @@ func buildChatPacket(ident uint16, recog int32, color uint16, text string) []byt
 		Param:  color,
 		Series: 1,
 	}
-	data := make([]byte, 0, 14+len(text))
+	data := make([]byte, 0, protocol.SizeDefaultMessage+len(text))
 	data = append(data, msg.Pack()...)
 	data = append(data, []byte(text)...)
 	return data
@@ -1070,6 +1103,11 @@ func handleSkillHit(sess *network.GateSession, sd *SessionData, ident, param, ta
 	}
 
 	broadcastMessage(sd.Player, smIdent, param, tag, 0, sd.Player.ID)
+
+	if attackMeleeSkill(sd.Player, ident, param) {
+		return
+	}
+
 	attackTarget(sd.Player, param)
 }
 
@@ -1092,33 +1130,43 @@ func handleOpenDoor(sess *network.GateSession, sd *SessionData, param, tag uint1
 		return
 	}
 
+	player := sd.Player
+	x, y := int(param), int(tag)
+
 	logger.Debug("Open door",
-		zap.String("player", sd.Player.Name),
-		zap.Int("x", int(param)),
-		zap.Int("y", int(tag)),
+		zap.String("player", player.Name),
+		zap.Int("x", x),
+		zap.Int("y", y),
 	)
+
+	for _, castle := range game.DefaultCastleManager.GetAllCastles() {
+		defense := game.GetCastleDefense(castle.CastleID)
+		if defense == nil || !defense.NearDoor(player.MapName, x, y, 2) {
+			continue
+		}
+
+		if !defense.CanOpenDoor(player.GuildID) {
+			sendMessage(sess, protocol.SM_OPENDOOR_LOCK, param, tag, 0, 0)
+			return
+		}
+
+		defense.OpenDoor()
+		sendMessage(sess, protocol.SM_OPENDOOR_OK, param, tag, 0, 0)
+		return
+	}
 
 	sendMessage(sess, protocol.SM_OPENDOOR_OK, param, tag, 0, 0)
 }
 
 func itemAttrToStdItem(attr *item.ItemAttr) protocol.TStdItem {
-	var si protocol.TStdItem
-	copy(si.Name[:], attr.Name)
-	si.StdMode = attr.StdMode
-	si.Shape = attr.Shape
-	si.Weight = attr.Weight
-	si.Looks = attr.Looks
-	si.DuraMax = attr.DuraMax
-	si.AC = attr.AC
-	si.MAC = attr.MAC
-	si.DC = attr.DC
-	si.MC = attr.MC
-	si.SC = attr.SC
-	si.CC = attr.CC
-	si.Need = attr.Need
-	si.NeedLevel = attr.NeedLevel
-	si.Price = attr.Price
-	return si
+	return item.MakeStdItem(attr, nil)
+}
+
+func itemAttrToStdItemWith(attr *item.ItemAttr, it *actor.TItem) protocol.TStdItem {
+	if it == nil {
+		return item.MakeStdItem(attr, nil)
+	}
+	return item.MakeStdItem(attr, actor.ToUserItem(it))
 }
 
 func handleQueryUserState(sess *network.GateSession, sd *SessionData, param uint16) {
@@ -1132,7 +1180,7 @@ func handleQueryUserState(sess *network.GateSession, sd *SessionData, param uint
 		return
 	}
 
-	const userStateSize = 4 + 15 + 4 + 15 + 17 + 13*88
+	const userStateSize = 4 + 15 + 4 + 15 + 17 + 13*protocol.SizeTClientItem
 	body := make([]byte, userStateSize)
 
 	binary.LittleEndian.PutUint32(body[0:4], uint32(target.GetFeature()))
@@ -1180,9 +1228,9 @@ func handleQueryUserState(sess *network.GateSession, sd *SessionData, param uint
 		if attr == nil {
 			continue
 		}
-		clientItem := protocol.NewClientItem(itemAttrToStdItem(attr), it.MakeIndex, it.Dura, it.DuraMax)
-		copy(body[offset:offset+88], clientItem.Pack())
-		offset += 88
+		clientItem := protocol.NewClientItem(itemAttrToStdItemWith(attr, it), it.MakeIndex, it.Dura, it.DuraMax)
+		copy(body[offset:offset+protocol.SizeTClientItem], clientItem.Pack())
+		offset += protocol.SizeTClientItem
 	}
 
 	msg := &protocol.TDefaultMessage{Ident: protocol.SM_SENDUSERSTATE}
@@ -1337,16 +1385,44 @@ func handleSpell(sess *network.GateSession, sd *SessionData, param, tag uint16, 
 		zap.Int("y", targetY),
 	)
 
+	if !player.CanCast() {
+		sendSystemMessage(sess, "当前状态无法施法")
+		return
+	}
+
 	if !skill.GetMagicSystem().Cast(player, magicID, targetX, targetY) {
 		return
 	}
 
 	broadcastSpell(player, magicID, targetX, targetY)
 	sendHealth(sess, player)
+	triggerMagic(player)
+}
+
+func handleGameCommand(player *actor.Player, msg string) bool {
+	if player == nil || !strings.HasPrefix(msg, "@") {
+		return false
+	}
+
+	trimmed := strings.TrimPrefix(msg, "@")
+	fields := strings.Fields(trimmed)
+	if len(fields) == 0 {
+		return false
+	}
+
+	if game.DefaultCommandManager.GetCommand(strings.ToUpper(fields[0])) == nil {
+		return false
+	}
+
+	return game.DefaultCommandManager.Execute(player, trimmed)
 }
 
 func handleSay(sess *network.GateSession, sd *SessionData, msg string) {
 	if sd == nil || sd.Player == nil {
+		return
+	}
+
+	if handleGameCommand(sd.Player, msg) {
 		return
 	}
 
@@ -1405,6 +1481,8 @@ func handleSay(sess *network.GateSession, sd *SessionData, msg string) {
 		zap.String("player", sd.Player.Name),
 		zap.String("message", msg),
 	)
+
+	triggerSayMsgFilter(sd.Player)
 
 	text := strings.TrimRight(msg, " \x00")
 	if text == "" {

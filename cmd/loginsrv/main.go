@@ -255,15 +255,15 @@ func processClientMessage(conn net.Conn, user *UserInfo, packet string) {
 
 	raw := decode6Bit(encoded)
 
-	if len(raw) < 12 {
+	if len(raw) < protocol.SizeDefaultMessage {
 		logger.Debug("Decoded data too short", zap.Int("len", len(raw)))
 		return
 	}
 
 	ident := binary.LittleEndian.Uint16(raw[4:6])
 	var body string
-	if len(raw) > 12 {
-		body = string(raw[12:])
+	if len(raw) > protocol.SizeDefaultMessage {
+		body = string(raw[protocol.SizeDefaultMessage:])
 	}
 
 	logger.Info("Message", zap.String("sessionChar", string(sessionIDChar)), zap.Uint16("ident", ident), zap.String("body", body))
@@ -477,53 +477,26 @@ func sendSessionToM2Server(account string, sessionID int, serverName string) {
 	}
 }
 
+func encode6Bit(data []byte) string {
+	return protocol.EncodeBuffer(data)
+}
+
 func decode6Bit(s string) []byte {
-	result := make([]byte, 0, len(s)*6/8)
-	var buffer, bits int
-
-	for i := 0; i < len(s); i++ {
-		ch := int(s[i])
-		if ch < 0x3C {
-			continue
-		}
-		value := ch - 0x3C
-		buffer = (buffer << 6) | value
-		bits += 6
-
-		if bits >= 8 {
-			bits -= 8
-			result = append(result, byte(buffer>>bits))
-			buffer &= (1 << bits) - 1
-		}
+	result, err := protocol.DecodeBuffer(s)
+	if err != nil {
+		return nil
 	}
 	return result
 }
 
-func encode6Bit(data []byte) string {
-	result := make([]byte, 0, len(data)*2)
-	var buffer, bits int
-
-	for i := 0; i < len(data); i++ {
-		buffer = (buffer << 8) | int(data[i])
-		bits += 8
-
-		for bits >= 6 {
-			bits -= 6
-			result = append(result, byte((buffer>>bits)&0x3C)+0x3C)
-		}
-	}
-
-	if bits > 0 {
-		result = append(result, byte((buffer<<(6-bits))&0x3C)+0x3C)
-	}
-
-	return string(result)
-}
-
 func encodeString(s string) string {
-	return encode6Bit([]byte(s))
+	return protocol.EncodeString(s)
 }
 
 func decodeString(s string) string {
-	return string(decode6Bit(s))
+	result, err := protocol.DecodeBuffer(s)
+	if err != nil {
+		return ""
+	}
+	return string(result)
 }

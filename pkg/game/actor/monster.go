@@ -115,6 +115,22 @@ type TMonster struct {
 	OnMouseReturn bool
 	OnMouseStruck bool
 
+	RangedAttack bool
+	AttackMax    int
+	AttackCount  int
+
+	Ability     *SpecialAbilityConfig
+	AbilityTick time.Time
+
+	IsSummon      bool
+	SummonOwnerID int32
+	SummonExpire  time.Time
+
+	BodyLeathery int32
+	MeatQuality  int32
+	Skeleton     bool
+	ButchCount   int32
+
 	WalkWait int
 	WalkStep int
 
@@ -235,6 +251,14 @@ func (m *TMonster) AI_Idle() {
 	}
 	m.SearchTick = time.Now()
 
+	if m.Master != nil && m.followMaster() {
+		return
+	}
+
+	if m.Ability != nil && m.Ability.Ability == AbilityHealer {
+		m.HealNearbyMonsters()
+	}
+
 	target := m.SearchTarget()
 	if target != nil {
 		m.TargetID = target.GetID()
@@ -245,6 +269,32 @@ func (m *TMonster) AI_Idle() {
 	if rand.Intn(100) < 30 {
 		m.AIState = AI_STATE_MOVE
 	}
+}
+
+// followMaster 让召唤物跟随主人；距离过远时直接传送到主人附近。
+func (m *TMonster) followMaster() bool {
+	if m == nil || m.Master == nil || !m.Master.Alive {
+		return false
+	}
+
+	dist := Distance(m.X, m.Y, m.Master.X, m.Master.Y)
+	if dist > 12 {
+		if gm := mapOfMonster(m); gm != nil {
+			if gm.CanWalk(m.Master.X, m.Master.Y) {
+				m.X = m.Master.X
+				m.Y = m.Master.Y
+				m.BroadcastAppear()
+			}
+		}
+		return true
+	}
+
+	if dist > 2 {
+		m.TraceTarget(m.Master)
+		return true
+	}
+
+	return false
 }
 
 func (m *TMonster) AI_Move() {
@@ -325,6 +375,17 @@ func (m *TMonster) AI_Attack() {
 	}
 
 	dist := Distance(m.X, m.Y, target.GetX(), target.GetY())
+	if m.RangedAttack && dist <= m.rangedRange() {
+		m.flyAxeAttack(target)
+		m.AttackTick = time.Now()
+		return
+	}
+
+	if m.ApplySpecialAbility(target) {
+		m.AttackTick = time.Now()
+		return
+	}
+
 	if dist > m.AttackRange {
 		m.AIState = AI_STATE_TRACE
 		return
@@ -343,6 +404,57 @@ func (m *TMonster) AI_Attack() {
 
 	if rand.Intn(100) < 50 {
 		m.AIState = AI_STATE_IDLE
+	}
+}
+
+const (
+	defaultRangedRange = 7
+	maxAxeAttackCount  = 2
+)
+
+func (m *TMonster) rangedRange() int {
+	if m.AttackRange > defaultRangedRange {
+		return m.AttackRange
+	}
+	return defaultRangedRange
+}
+
+// flyAxeAttack 实现 ObjAxeMon.pas 的飞斧远程攻击（连续攻击 maxAxeAttackCount 次）。
+func (m *TMonster) flyAxeAttack(target Actor) {
+	if target == nil || !target.IsAlive() {
+		return
+	}
+
+	maxCount := m.AttackMax
+	if maxCount <= 0 {
+		maxCount = maxAxeAttackCount
+	}
+
+	if m.AttackCount >= maxCount {
+		if rand.Intn(5) == 0 {
+			m.AttackCount = 0
+		}
+		return
+	}
+	m.AttackCount++
+
+	dir := directionTo(m.X, m.Y, target.GetX(), target.GetY())
+	m.Direction = byte(dir)
+
+	damage := m.CalcAttackPower(m.DC, m.MaxDC)
+	if damage <= 0 {
+		return
+	}
+
+	target.AddHP(-damage)
+
+	m.broadcast(protocol.RM_FLYAXE, uint16(dir), uint16(m.X), uint16(m.Y), nil)
+
+	switch t := target.(type) {
+	case *Player:
+		t.BroadcastStruck(damage)
+	case *TMonster:
+		t.BroadcastStruck(damage)
 	}
 }
 
@@ -419,6 +531,14 @@ func (m *TMonster) SearchTarget() Actor {
 			}
 
 			if m.Master != nil && player.GetID() == m.Master.GetID() {
+				continue
+			}
+
+			if player.IsTransparent() {
+				continue
+			}
+
+			if m.AIMode == AI_MODE_GUARD && player.PKPoint <= 0 {
 				continue
 			}
 
@@ -563,6 +683,10 @@ func (m *TMonster) StruckBy(attacker Actor, damage int32) {
 	m.AddHP(-damage)
 	m.BroadcastStruck(damage)
 
+	if reflect := m.ReflectDamage(attacker); reflect > 0 && attacker != nil && attacker.IsAlive() {
+		damageActor(m, attacker, reflect)
+	}
+
 	if m.HP <= 0 {
 		m.OnKilledBy(attacker)
 	}
@@ -579,8 +703,15 @@ func (m *TMonster) CalcAttackPower(dc, maxDC int32) int32 {
 func (m *TMonster) SendAttackMsg(targetID int32, damage int32, crit bool) {
 }
 
+// OnMonsterKilled 由服务端注入，用于触发击杀脚本（QFunction @KillMon）。
+var OnMonsterKilled func(player *Player, monster *TMonster)
+
 func (m *TMonster) OnKilledBy(killer Actor) {
 	m.giveExp(killer)
+
+	if p, ok := killer.(*Player); ok && p != nil && OnMonsterKilled != nil {
+		OnMonsterKilled(p, m)
+	}
 
 	if !m.NoDropItem {
 		m.DropItems(killer)
@@ -811,6 +942,16 @@ func (mm *MonsterManager) ProcessAll() {
 
 	for _, m := range monsters {
 		m.Think()
+	}
+
+	now := time.Now()
+	for _, m := range monsters {
+		if m.SummonExpired(now) {
+			if gm := mapOfMonster(m); gm != nil {
+				gm.DelMonster(m.ID)
+			}
+			mm.DelMonster(m.ID)
+		}
 	}
 }
 

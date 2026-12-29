@@ -1,0 +1,36 @@
+; 银行（仓库金币）NPC 脚本示例
+; 放置于 envir/Npc_<NPC名>.txt
+
+[@main]
+SAY 欢迎来到银行，需要办理什么业务?
+BUTTON @save
+BUTTON @get
+BUTTON @view
+BUTTON @leave
+
+[@save]
+#IF CHECKGOLD >= 1000
+TAKE GOLD 1000
+SAVEGOLD 1000
+SENDMSG 0 已存入 1000 金币。
+#ELSE
+SAY 你的金币不足 1000。
+#ENDIF
+BUTTON @main
+
+[@get]
+#IF CHECKBANK >= 1000
+GETGOLD 1000
+SENDMSG 0 已取出 1000 金币。
+#ELSE
+SAY 仓库中的金币不足 1000。
+#ENDIF
+BUTTON @main
+
+[@view]
+VIEWGOLD
+BUTTON @main
+
+[@leave]
+SAY 欢迎下次光临。
+CLOSE

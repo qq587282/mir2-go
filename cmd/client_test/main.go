@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/binary"
 	"fmt"
+	"github.com/mir2go/mir2/pkg/protocol"
 	"net"
 	"strconv"
 	"strings"
@@ -148,7 +149,7 @@ func connectServer(ip string, port int) net.Conn {
 // === 登录服务器消息 ===
 
 func sendProtocol(conn net.Conn) {
-	msg := make([]byte, 14)
+	msg := make([]byte, protocol.SizeDefaultMessage)
 	binary.LittleEndian.PutUint16(msg[0:2], 2000)
 	binary.LittleEndian.PutUint32(msg[2:6], 0)
 	binary.LittleEndian.PutUint16(msg[6:8], 0)
@@ -242,13 +243,13 @@ func sendSelectServer(conn net.Conn, sessionID int, serverIndex int) {
 // === 游戏服务器消息 (RUNGATECODE 格式) ===
 
 func sendGameMessage(conn net.Conn, msgID uint16, body []byte) {
-	msg := make([]byte, 14+len(body))
+	msg := make([]byte, protocol.SizeDefaultMessage+len(body))
 	binary.LittleEndian.PutUint32(msg[0:4], 0)
 	binary.LittleEndian.PutUint16(msg[4:6], msgID)
 	binary.LittleEndian.PutUint16(msg[6:8], 0)
 	binary.LittleEndian.PutUint16(msg[8:10], 0)
 	binary.LittleEndian.PutUint16(msg[10:12], 0)
-	copy(msg[14:], body)
+	copy(msg[protocol.SizeDefaultMessage:], body)
 
 	packet := make([]byte, 6+len(msg))
 	binary.LittleEndian.PutUint32(packet[0:4], 0xAA55AA55)
@@ -374,7 +375,7 @@ func parsePayload(payload []byte) {
 		}
 	case 16:
 		if len(payload) > 14 {
-			info := string(payload[14:])
+			info := string(payload[protocol.SizeDefaultMessage:])
 			fmt.Printf("  -> 服务器信息: %s\n", info)
 		}
 	case 529:
@@ -384,7 +385,7 @@ func parsePayload(payload []byte) {
 		}
 	case 537:
 		if len(payload) > 14 {
-			info := string(payload[14:])
+			info := string(payload[protocol.SizeDefaultMessage:])
 			fmt.Printf("  -> SM_SERVERNAME - 服务器列表: %s\n", info)
 		}
 	case 530:
@@ -429,49 +430,26 @@ func parsePayload(payload []byte) {
 	}
 }
 
+func encode6Bit(data []byte) string {
+	return protocol.EncodeBuffer(data)
+}
+
 func decode6Bit(s string) []byte {
-	result := make([]byte, 0, len(s)*6/8)
-	var buffer, bits int
-
-	for i := 0; i < len(s); i++ {
-		ch := int(s[i])
-		if ch < 0x3C {
-			continue
-		}
-		value := ch - 0x3C
-		buffer = (buffer << 6) | value
-		bits += 6
-
-		if bits >= 8 {
-			bits -= 8
-			result = append(result, byte(buffer>>bits))
-			buffer &= (1 << bits) - 1
-		}
+	result, err := protocol.DecodeBuffer(s)
+	if err != nil {
+		return nil
 	}
 	return result
 }
 
-func encode6Bit(data []byte) string {
-	result := make([]byte, 0, len(data)*2)
-	var buffer, bits int
-
-	for i := 0; i < len(data); i++ {
-		buffer = (buffer << 8) | int(data[i])
-		bits += 8
-
-		for bits >= 6 {
-			bits -= 6
-			result = append(result, byte((buffer>>bits)&0x3F+0x3C))
-		}
-	}
-
-	if bits > 0 {
-		result = append(result, byte((buffer<<(6-bits))&0x3F+0x3C))
-	}
-
-	return string(result)
+func encodeString(s string) string {
+	return protocol.EncodeString(s)
 }
 
-func encodeString(s string) string {
-	return encode6Bit([]byte(s))
+func decodeString(s string) string {
+	result, err := protocol.DecodeBuffer(s)
+	if err != nil {
+		return ""
+	}
+	return string(result)
 }

@@ -148,6 +148,7 @@ type ScriptEngine struct {
 	CurScript *Script
 	CurLine   int
 	Variables map[string]interface{}
+	callDepth int
 }
 
 func NewScriptEngine() *ScriptEngine {
@@ -155,6 +156,29 @@ func NewScriptEngine() *ScriptEngine {
 		Scripts:   make(map[string]*Script),
 		Variables: make(map[string]interface{}),
 	}
+}
+
+// scriptCommands 是 #SAY 块终止判定使用的命令关键字集合。
+var scriptCommands = map[string]bool{
+	"BUTTON": true, "GIVE": true, "TAKE": true, "MAKE": true, "CLOSE": true, "BREAK": true,
+	"GOTO": true, "SAY": true, "IF": true, "ELSE": true, "ENDIF": true, "MAPMOVE": true,
+	"SENDMSG": true, "SETVAR": true, "GETVAR": true, "CMPVAR": true, "KICK": true,
+	"UPGRADE": true, "REPAIR": true, "DESTROY": true, "CALL": true, "RETURN": true,
+	"PERFORM": true, "DELAY": true, "OPENSHOP": true, "SENDDEALMENU": true,
+	"SENDUPGRADEMSG": true, "REVIVE": true, "GIVEHORSE": true, "TAKEHORSE": true,
+	"GIVEHERO": true, "CLEARHERO": true, "CLEARSKILL": true, "SETSTATUS": true,
+	"CLEARSTATUS": true, "TIMEOPEN": true, "TIMECLOSE": true, "SAVEGOLD": true,
+	"GETGOLD": true, "VIEWGOLD": true, "RECALLGROUP": true, "CLEARPET": true,
+	"FORMATMSG": true, "CHANGEMODE": true, "ACT": true, "ELSEACT": true, "NOSAY": true,
+	"MARRY": true, "DIVORCE": true,
+}
+
+func isScriptCommand(line string) bool {
+	fields := strings.Fields(line)
+	if len(fields) == 0 {
+		return false
+	}
+	return scriptCommands[strings.ToUpper(fields[0])]
 }
 
 func (se *ScriptEngine) LoadScript(filename string) (*Script, error) {
@@ -180,15 +204,37 @@ func (se *ScriptEngine) ParseScript(filename, content string) (*Script, error) {
 	}
 
 	lines := strings.Split(content, "\n")
-	for i, line := range lines {
-		line = strings.TrimSpace(line)
+	for i := 0; i < len(lines); i++ {
+		line := strings.TrimSpace(lines[i])
 		if line == "" || strings.HasPrefix(line, ";") {
 			continue
 		}
 
 		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
 			label := strings.Trim(line, "[]")
+			label = strings.TrimPrefix(label, "@")
 			script.Labels[label] = i
+			continue
+		}
+
+		// #SAY 块：紧随其后的纯文本行都属于同一段对话
+		if strings.HasPrefix(line, "#SAY") {
+			text := strings.TrimSpace(strings.TrimPrefix(line, "#SAY"))
+			params := make([]string, 0, 4)
+			if text != "" {
+				params = append(params, text)
+			}
+			for i+1 < len(lines) {
+				next := strings.TrimSpace(lines[i+1])
+				if next == "" || strings.HasPrefix(next, "#") || strings.HasPrefix(next, "@") ||
+					strings.HasPrefix(next, "[") || strings.HasPrefix(next, ";") ||
+					isScriptCommand(next) {
+					break
+				}
+				params = append(params, next)
+				i++
+			}
+			script.Lines = append(script.Lines, ScriptLine{LineNum: i, Command: "SAY", Params: params})
 			continue
 		}
 

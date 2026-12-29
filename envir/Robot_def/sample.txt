@@ -1,0 +1,17 @@
+; 机器人脚本示例
+; 放置于 envir/Robot_def/<名称>.txt，服务端启动时自动加载
+;
+; 格式: ROBOT_AUTORUN RUNNPC_LABEL <方式> <参数> <标签>
+;   方式: RUNONWEEK <周:时:分> | RUNONDAY <时:分> | RUNONHOUR <分>
+;         RUNONMIN <分> | RUNONSEC <秒>
+;         DAY|HOUR|MIN|SEC <间隔>
+
+ROBOT_AUTORUN RUNNPC_LABEL RUNONMIN 5 @work
+ROBOT_AUTORUN RUNNPC_LABEL SEC 30 @tick
+
+[@work]
+SAY 机器人开始工作
+GIVE 金创药(小) 1
+
+[@tick]
+SAY 定时任务触发

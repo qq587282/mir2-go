@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/binary"
 	"fmt"
+	"github.com/mir2go/mir2/pkg/protocol"
 )
 
 func main() {
@@ -36,24 +37,26 @@ func main() {
 	}
 }
 
+func encode6Bit(data []byte) string {
+	return protocol.EncodeBuffer(data)
+}
+
 func decode6Bit(s string) []byte {
-	result := make([]byte, 0, len(s)*6/8)
-	var buffer, bits int
-
-	for i := 0; i < len(s); i++ {
-		ch := int(s[i])
-		if ch < 0x3C {
-			continue
-		}
-		value := ch - 0x3C
-		buffer = (buffer << 6) | value
-		bits += 6
-
-		if bits >= 8 {
-			bits -= 8
-			result = append(result, byte(buffer>>bits))
-			buffer &= (1 << bits) - 1
-		}
+	result, err := protocol.DecodeBuffer(s)
+	if err != nil {
+		return nil
 	}
 	return result
+}
+
+func encodeString(s string) string {
+	return protocol.EncodeString(s)
+}
+
+func decodeString(s string) string {
+	result, err := protocol.DecodeBuffer(s)
+	if err != nil {
+		return ""
+	}
+	return string(result)
 }

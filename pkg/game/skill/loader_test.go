@@ -1,0 +1,86 @@
+package skill
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+const magicSample = `MagicID,Name,EffectType,Spell,Power,MaxPower,Job,DelayTime,Description
+1,测试火球,FIRE,15,20,40,1,500,火系魔法
+2,测试治疗,NONE,20,30,50,2,600,恢复生命
+`
+
+func TestLoadMagicsFromText(t *testing.T) {
+	mm := NewMagicManager()
+	mm.LoadDefaultMagics()
+	prev := mm.GetAllMagics()
+	t.Cleanup(func() { mm.ReplaceAll(prev) })
+
+	path := filepath.Join(t.TempDir(), "Magic.txt")
+	if err := os.WriteFile(path, []byte(magicSample), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	if err := mm.LoadMagicsFromText(path); err != nil {
+		t.Fatalf("load: %v", err)
+	}
+
+	if got := len(mm.GetAllMagics()); got != 2 {
+		t.Fatalf("expected 2 magics, got %d", got)
+	}
+
+	fire := mm.GetMagic(1)
+	if fire == nil {
+		t.Fatal("magic 1 missing")
+	}
+	if fire.MagicName != "测试火球" || fire.Spell != 15 || fire.Power != 20 || fire.MaxPower != 40 {
+		t.Fatalf("unexpected magic: %+v", fire)
+	}
+	if fire.EffectType != EFFECT_FIRE {
+		t.Fatalf("unexpected effect: %d", fire.EffectType)
+	}
+	if fire.Job != 1 || fire.DelayTime != 500 {
+		t.Fatalf("unexpected job/delay: %+v", fire)
+	}
+
+	heal := mm.GetMagic(2)
+	if heal == nil || heal.EffectType != EFFECT_NONE {
+		t.Fatalf("unexpected heal magic: %+v", heal)
+	}
+}
+
+func TestLoadMagicsMissingFile(t *testing.T) {
+	mm := NewMagicManager()
+	if err := mm.LoadMagicsFromText(filepath.Join(t.TempDir(), "missing.txt")); err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+func TestLoadMagicsEmptyFile(t *testing.T) {
+	mm := NewMagicManager()
+	path := filepath.Join(t.TempDir(), "Magic.txt")
+	if err := os.WriteFile(path, []byte("MagicID,Name\n"), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if err := mm.LoadMagicsFromText(path); err == nil {
+		t.Fatal("expected error for empty table")
+	}
+}
+
+func TestParseEffectType(t *testing.T) {
+	cases := map[string]SkillEffect{
+		"FIRE":    EFFECT_FIRE,
+		"ice":     EFFECT_ICE,
+		"3":       EFFECT_LIGHTNING,
+		"WIND":    EFFECT_WIND,
+		"":        EFFECT_NONE,
+		"unknown": EFFECT_NONE,
+	}
+
+	for input, want := range cases {
+		if got := parseEffectType(input); got != want {
+			t.Fatalf("parseEffectType(%q) = %d, want %d", input, got, want)
+		}
+	}
+}

@@ -1,0 +1,49 @@
+; 药店老板 NPC 脚本示例
+; 放置于 envir/Npc_<NPC名>.txt，服务端在玩家点击 NPC 时执行
+
+[@main]
+SAY 欢迎来到药店，需要点什么?
+BUTTON @buy
+BUTTON @heal
+BUTTON @leave
+
+[@buy]
+SAY 金创药(小) 50 金币，魔法药(小) 50 金币。
+BUTTON @buyhp
+BUTTON @buymp
+BUTTON @main
+
+[@buyhp]
+#IF CHECKGOLD >= 50
+TAKE GOLD 50
+GIVE 金创药(小) 1
+SAY 这是你的金创药。
+#ELSE
+SAY 你的金币不足。
+#ENDIF
+BUTTON @buy
+BUTTON @main
+
+[@buymp]
+#IF CHECKGOLD >= 50
+TAKE GOLD 50
+GIVE 魔法药(小) 1
+SAY 这是你的魔法药。
+#ELSE
+SAY 你的金币不足。
+#ENDIF
+BUTTON @buy
+BUTTON @main
+
+[@heal]
+#IF CHECKGOLD >= 100
+TAKE GOLD 100
+SENDMSG 治疗完成，祝你武运昌隆。
+#ELSE
+SAY 治疗需要 100 金币。
+#ENDIF
+BUTTON @main
+
+[@leave]
+SAY 欢迎下次光临。
+CLOSE

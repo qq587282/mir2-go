@@ -11,7 +11,12 @@ import (
 	"time"
 
 	"github.com/mir2go/mir2/pkg/config"
+	"github.com/mir2go/mir2/pkg/protocol"
 )
+
+var logWarn = func(msg string) {
+	fmt.Println("WARN:", msg)
+}
 
 var configFile string
 
@@ -386,49 +391,26 @@ func sendPassOkSelectServer(conn net.Conn, code int, writeLog func(string)) {
 	writeLog("Sent SM_PASSOK_SELECTSERVER (529) with encoded body: " + body)
 }
 
+func encode6Bit(data []byte) string {
+	return protocol.EncodeBuffer(data)
+}
+
 func decode6Bit(s string) []byte {
-	result := make([]byte, 0, len(s)*6/8)
-	var buffer, bits int
-
-	for i := 0; i < len(s); i++ {
-		ch := int(s[i])
-		if ch < 0x3C {
-			continue
-		}
-		value := ch - 0x3C
-		buffer = (buffer << 6) | value
-		bits += 6
-
-		if bits >= 8 {
-			bits -= 8
-			result = append(result, byte(buffer>>bits))
-			buffer &= (1 << bits) - 1
-		}
+	result, err := protocol.DecodeBuffer(s)
+	if err != nil {
+		return nil
 	}
 	return result
 }
 
-func encode6Bit(data []byte) string {
-	result := make([]byte, 0, len(data)*2)
-	var buffer, bits int
-
-	for i := 0; i < len(data); i++ {
-		buffer = (buffer << 8) | int(data[i])
-		bits += 8
-
-		for bits >= 6 {
-			bits -= 6
-			result = append(result, byte((buffer>>bits)&0x3F+0x3C))
-		}
-	}
-
-	if bits > 0 {
-		result = append(result, byte((buffer<<(6-bits))&0x3F+0x3C))
-	}
-
-	return string(result)
+func encodeString(s string) string {
+	return protocol.EncodeString(s)
 }
 
-func encodeString(s string) string {
-	return encode6Bit([]byte(s))
+func decodeString(s string) string {
+	result, err := protocol.DecodeBuffer(s)
+	if err != nil {
+		return ""
+	}
+	return string(result)
 }

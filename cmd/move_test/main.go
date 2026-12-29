@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/binary"
 	"fmt"
+	"github.com/mir2go/mir2/pkg/protocol"
 	"net"
 	"time"
 )
@@ -65,14 +66,14 @@ func main() {
 }
 
 func sendProtocol(conn net.Conn) {
-	msg := make([]byte, 14)
+	msg := make([]byte, protocol.SizeDefaultMessage)
 	binary.LittleEndian.PutUint16(msg[4:6], 2000)
 	sendM2Packet(conn, msg)
 	fmt.Println("  发送: CM_PROTOCOL (2000)")
 }
 
 func sendQueryChar(conn net.Conn) {
-	msg := make([]byte, 14)
+	msg := make([]byte, protocol.SizeDefaultMessage)
 	binary.LittleEndian.PutUint16(msg[4:6], 100)
 	sendM2Packet(conn, msg)
 	fmt.Println("  发送: CM_QUERYCHR (100)")
@@ -82,15 +83,15 @@ func sendSelectChar(conn net.Conn, name string) {
 	nameBytes := make([]byte, 30)
 	copy(nameBytes, []byte(name))
 
-	msg := make([]byte, 14+len(nameBytes))
+	msg := make([]byte, protocol.SizeDefaultMessage+len(nameBytes))
 	binary.LittleEndian.PutUint16(msg[4:6], 103)
-	copy(msg[14:], nameBytes)
+	copy(msg[protocol.SizeDefaultMessage:], nameBytes)
 	sendM2Packet(conn, msg)
 	fmt.Printf("  发送: CM_SELCHR (103), name=%s\n", name)
 }
 
 func sendTurn(conn net.Conn, direction byte) {
-	msg := make([]byte, 14)
+	msg := make([]byte, protocol.SizeDefaultMessage)
 	binary.LittleEndian.PutUint16(msg[4:6], 3010)
 	binary.LittleEndian.PutUint16(msg[6:8], uint16(direction))
 	sendM2Packet(conn, msg)
@@ -98,7 +99,7 @@ func sendTurn(conn net.Conn, direction byte) {
 }
 
 func sendWalk(conn net.Conn, x, y int) {
-	msg := make([]byte, 14)
+	msg := make([]byte, protocol.SizeDefaultMessage)
 	binary.LittleEndian.PutUint16(msg[4:6], 3011)
 	binary.LittleEndian.PutUint16(msg[6:8], uint16(x))
 	binary.LittleEndian.PutUint16(msg[8:10], uint16(y))
@@ -107,7 +108,7 @@ func sendWalk(conn net.Conn, x, y int) {
 }
 
 func sendRun(conn net.Conn, x, y int) {
-	msg := make([]byte, 14)
+	msg := make([]byte, protocol.SizeDefaultMessage)
 	binary.LittleEndian.PutUint16(msg[4:6], 3013)
 	binary.LittleEndian.PutUint16(msg[6:8], uint16(x))
 	binary.LittleEndian.PutUint16(msg[8:10], uint16(y))
@@ -116,7 +117,7 @@ func sendRun(conn net.Conn, x, y int) {
 }
 
 func sendHit(conn net.Conn) {
-	msg := make([]byte, 14)
+	msg := make([]byte, protocol.SizeDefaultMessage)
 	binary.LittleEndian.PutUint16(msg[4:6], 3014)
 	sendM2Packet(conn, msg)
 	fmt.Println("  发送: CM_HIT (3014)")

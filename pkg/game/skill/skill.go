@@ -2,6 +2,7 @@ package skill
 
 import (
 	"math/rand"
+	"strings"
 	"sync"
 	"time"
 
@@ -106,6 +107,8 @@ func (mm *MagicManager) LoadDefaultMagics() {
 		{MagicID: protocol.SKILL_FROSTCRUNCH, MagicName: "霜冰冻", EffectType: EFFECT_ICE, Spell: 40, Power: 65, MaxPower: 100},
 	}
 
+	mm.LoadExtendedMagics()
+
 	for _, m := range magics {
 		mm.MagicList[m.MagicID] = m
 	}
@@ -117,10 +120,40 @@ func (mm *MagicManager) GetMagic(id uint16) *TMagic {
 	return mm.MagicList[id]
 }
 
+// FindByName 按技能名查找魔法（技能书 ReadBook 使用）。
+func (mm *MagicManager) FindByName(name string) *TMagic {
+	if name == "" {
+		return nil
+	}
+
+	mm.Mutex.RLock()
+	defer mm.Mutex.RUnlock()
+
+	for _, m := range mm.MagicList {
+		if m != nil && strings.EqualFold(m.MagicName, name) {
+			return m
+		}
+	}
+	return nil
+}
+
 func (mm *MagicManager) AddMagic(m *TMagic) {
 	mm.Mutex.Lock()
 	defer mm.Mutex.Unlock()
 	mm.MagicList[m.MagicID] = m
+}
+
+// ReplaceAll 用给定魔法列表替换全部数据（文本表加载与测试使用）。
+func (mm *MagicManager) ReplaceAll(list []*TMagic) {
+	mm.Mutex.Lock()
+	defer mm.Mutex.Unlock()
+
+	mm.MagicList = make(map[uint16]*TMagic, len(list))
+	for _, m := range list {
+		if m != nil {
+			mm.MagicList[m.MagicID] = m
+		}
+	}
 }
 
 func (mm *MagicManager) GetAllMagics() []*TMagic {
@@ -139,6 +172,9 @@ type MagicHandler func(caster interface{}, target interface{}, magic *TUserMagic
 type MagicSystem struct {
 	*MagicManager
 	Handlers map[uint16]MagicHandler
+
+	pendingMu sync.Mutex
+	pending   []PendingArea
 }
 
 func NewMagicSystem() *MagicSystem {

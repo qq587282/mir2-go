@@ -265,6 +265,8 @@ func (cm *CommandManager) RegisterCommands() {
 		Description: "改变玩家幸运值",
 		Handler:     cmdChangeLuck,
 	})
+
+	registerCastleCommands()
 }
 
 func cmdDate(p *actor.Player, params []string) bool {

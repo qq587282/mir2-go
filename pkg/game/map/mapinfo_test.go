@@ -1,0 +1,75 @@
+package gamemap
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestParseMapInfoLine(t *testing.T) {
+	line := `[0] 比奇城|0 0 SAFE EXPRATE(200) SNOW(3) FOG(16777215) OPENSTORE DUEL NORECALLHERO`
+
+	name, flags, ok := parseMapInfoLine(line)
+	if !ok {
+		t.Fatal("expected line to parse")
+	}
+	if name != "0" {
+		t.Fatalf("unexpected map name: %q", name)
+	}
+	if !flags.SAFE || !flags.OPENSTORE || !flags.DUEL || !flags.NORECALLHERO {
+		t.Fatalf("unexpected flags: %+v", flags)
+	}
+	if flags.EXPRATE != 200 {
+		t.Fatalf("expected EXPRATE 200, got %d", flags.EXPRATE)
+	}
+	if !flags.SNOW || flags.SNOWLEVEL != 3 {
+		t.Fatalf("unexpected snow flags: %+v", flags)
+	}
+	if !flags.M3FOG || flags.M3FOGCOLOUR != 16777215 {
+		t.Fatalf("unexpected fog flags: %+v", flags)
+	}
+}
+
+func TestParseMapInfoLineNoFlags(t *testing.T) {
+	_, flags, ok := parseMapInfoLine("[3] 沙巴克|0 0")
+	if !ok {
+		t.Fatal("expected line to parse")
+	}
+	if flags.SAFE || flags.DUEL || flags.SNOW || flags.M3FOG {
+		t.Fatalf("unexpected flags: %+v", flags)
+	}
+}
+
+func TestParseMapInfoInvalidLine(t *testing.T) {
+	if _, _, ok := parseMapInfoLine("not a map line"); ok {
+		t.Fatal("expected parse failure")
+	}
+}
+
+func TestLoadMapInfoFile(t *testing.T) {
+	mm := NewMapManager()
+
+	m := NewGameMap("0", "")
+	mm.Maps["0"] = m
+
+	path := filepath.Join(t.TempDir(), "MapInfo.txt")
+	content := "; comment\n[0] 比奇城|0 0 SAFE FIGHTPK\n[1] 石林|0 0 DARK\n"
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	if err := mm.LoadMapInfoFile(path); err != nil {
+		t.Fatalf("load: %v", err)
+	}
+
+	if !m.Flag.SAFE || !m.Flag.FIGHTPK {
+		t.Fatalf("flags not applied: %+v", m.Flag)
+	}
+}
+
+func TestLoadMapInfoMissingFile(t *testing.T) {
+	mm := NewMapManager()
+	if err := mm.LoadMapInfoFile(filepath.Join(t.TempDir(), "missing.txt")); err == nil {
+		t.Fatal("expected error for missing file")
+	}
+}

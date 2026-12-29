@@ -2,8 +2,10 @@ package actor
 
 import (
 	"bufio"
+	"fmt"
 	"math/rand"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -115,6 +117,16 @@ func (mg *MonsterGenManager) LoadDefaults() {
 }
 
 func (mg *MonsterGenManager) LoadFromFile(path string) error {
+	return mg.loadFile(path, 0)
+}
+
+const maxMonGenIncludeDepth = 4
+
+func (mg *MonsterGenManager) loadFile(path string, depth int) error {
+	if depth > maxMonGenIncludeDepth {
+		return fmt.Errorf("monster gen: include depth exceeded")
+	}
+
 	file, err := os.Open(path)
 	if err != nil {
 		return err
@@ -122,13 +134,28 @@ func (mg *MonsterGenManager) LoadFromFile(path string) error {
 	defer file.Close()
 
 	scanner := bufio.NewScanner(file)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" || strings.HasPrefix(line, ";") {
 			continue
 		}
 
-		fields := strings.Fields(line)
+		// loadgen <文件名>：加载 envir/MonGen/ 下的分文件
+		if strings.HasPrefix(strings.ToLower(line), "loadgen") {
+			fields := splitQuotedFields(line)
+			if len(fields) < 2 {
+				continue
+			}
+			includePath := filepath.Join(filepath.Dir(path), "MonGen", fields[1])
+			if err := mg.loadFile(includePath, depth+1); err != nil {
+				continue
+			}
+			continue
+		}
+
+		fields := splitQuotedFields(line)
 		if len(fields) < 7 {
 			continue
 		}
@@ -165,6 +192,34 @@ func (mg *MonsterGenManager) LoadFromFile(path string) error {
 	}
 
 	return scanner.Err()
+}
+
+// splitQuotedFields 按空白切分，但保留双引号内的空格（怪物名可能包含空格）。
+func splitQuotedFields(line string) []string {
+	fields := make([]string, 0, 12)
+	var current strings.Builder
+	inQuote := false
+
+	for _, r := range line {
+		switch {
+		case r == '"':
+			inQuote = !inQuote
+			current.WriteRune(r)
+		case (r == ' ' || r == '\t') && !inQuote:
+			if current.Len() > 0 {
+				fields = append(fields, current.String())
+				current.Reset()
+			}
+		default:
+			current.WriteRune(r)
+		}
+	}
+
+	if current.Len() > 0 {
+		fields = append(fields, current.String())
+	}
+
+	return fields
 }
 
 func (mg *MonsterGenManager) Process() {

@@ -1,6 +1,7 @@
 package actor
 
 import (
+	"math/rand"
 	"sync"
 	"time"
 
@@ -160,7 +161,8 @@ type TItem struct {
 	Value     [14]byte
 	AddValue  [14]byte
 	AddPoint  [14]byte
-	MaxDate   int64
+	AddValue2 [14]byte
+	MaxDate   float64
 }
 
 type TUseItems [protocol.U_CHARM + 1]TItem
@@ -192,6 +194,7 @@ type Player struct {
 	CharStatus     int32
 	StatusTimeArr  [protocol.MAX_STATUS_ATTRIBUTE]uint32
 	StatusArrValue [protocol.MAX_STATUS_ATTRIBUTE]uint16
+	statusExpire   []time.Time
 
 	Poisoned     bool
 	PoisonDamage int32
@@ -207,6 +210,49 @@ type Player struct {
 	AllowMsg   bool
 
 	TradeInfo interface{}
+
+	DuelCreat      *Player
+	StartDuelCreat *Player
+	DuelItemList   []*TItem
+	DuelGold       int32
+	DuelOK         bool
+	Dueling        bool
+	StartDuel      bool
+	DuelLastTick   time.Time
+
+	StoreItems    []*TStoreItem
+	Store         bool
+	StoreMsg      string
+	StoreLastTick time.Time
+
+	GroupItems []*item.GroupItem
+	GroupFlags [item.GroupFlagCount]bool
+
+	RobotEnabled bool
+
+	AdminMode bool
+	SuperMan  bool
+	Observer  bool
+
+	BoxOpen  bool
+	BoxType  byte
+	BoxSlots [item.BoxSlotCount]*item.TUserItem
+	BoxTaken [item.BoxSlotCount]bool
+
+	IncHealth    int32
+	IncSpell     int32
+	HungerStatus int32
+
+	RememberItemIndex int32
+	RememberItemName  string
+
+	SpouseName string
+	Divorced   bool
+	MarryCount int
+
+	LastMagicID    uint16
+	SeriesSpell    bool
+	SeriesNextTick time.Time
 
 	Items []*item.TUserItem
 }
@@ -233,6 +279,7 @@ type Hero struct {
 	MagicList     []*protocol.THumMagic
 	Items         []*TItem
 	StatusTimeArr [protocol.MAX_STATUS_ATTRIBUTE]uint32
+	UseItems      TUseItems
 
 	TargetID   int32
 	WalkTick   time.Time
@@ -358,6 +405,25 @@ func (p *Player) RecalculateAbility() {
 	p.MaxHP = baseHP + int32(p.BonusAbil.HP)
 	p.MaxMP = baseMP + int32(p.BonusAbil.MP)
 
+	p.AddAbility.AC = 0
+	p.AddAbility.MAC = 0
+	p.AddAbility.DC = 0
+	p.AddAbility.MC = 0
+	p.AddAbility.SC = 0
+	p.AddAbility.CC = 0
+	p.AddAbility.HitPoint = 0
+	p.AddAbility.SpeedPoint = 0
+	p.AddAbility.AntiMagic = 0
+	p.AddAbility.AntiPoison = 0
+	p.AddAbility.PoisonRecover = 0
+	p.AddAbility.HealthRecover = 0
+	p.AddAbility.SpellRecover = 0
+	for i := range p.GroupFlags {
+		p.GroupFlags[i] = false
+	}
+
+	p.ApplyGroupItems()
+
 	if p.HP > p.MaxHP {
 		p.HP = p.MaxHP
 	}
@@ -372,6 +438,67 @@ func (p *Player) AddItem(item *TItem) bool {
 	}
 	p.BagItems = append(p.BagItems, item)
 	return true
+}
+
+// Marry 与另一名玩家结婚（对应 ObjNpc 的结婚流程）。
+func (p *Player) Marry(partner *Player) bool {
+	if p == nil || partner == nil || p == partner {
+		return false
+	}
+	if p.SpouseName != "" || partner.SpouseName != "" {
+		return false
+	}
+	if p.Gender == partner.Gender {
+		return false
+	}
+	if p.MapName != partner.MapName {
+		return false
+	}
+
+	p.SpouseName = partner.Name
+	partner.SpouseName = p.Name
+	p.MarryCount++
+	partner.MarryCount++
+	p.Divorced = false
+	partner.Divorced = false
+	return true
+}
+
+// Divorce 解除婚姻关系。
+func (p *Player) Divorce() bool {
+	if p == nil || p.SpouseName == "" {
+		return false
+	}
+
+	if spouse := FindPlayerByName(p.SpouseName); spouse != nil {
+		spouse.SpouseName = ""
+		spouse.Divorced = true
+	}
+
+	p.SpouseName = ""
+	p.Divorced = true
+	return true
+}
+
+// MakeWeaponUnlock 对应 TActorObject.MakeWeaponUnlock（祝福油失败时诅咒武器）。
+func (p *Player) MakeWeaponUnlock() {
+	weapon := &p.UseItems[protocol.U_WEAPON]
+	if weapon.MakeIndex == 0 {
+		return
+	}
+
+	if weapon.Value[3] > 0 {
+		weapon.Value[3]--
+	} else if weapon.Value[4] < 10 {
+		weapon.Value[4]++
+	}
+}
+
+// WeightChanged 重新计算负重上限（对应 TPlayObject.WeightChanged）。
+func (p *Player) WeightChanged() {
+	p.lock.Lock()
+	p.Ability.MaxWeight = uint16(50 + p.Level*3 + p.AddAbility.WHP/10)
+	p.lock.Unlock()
 }
 
 func (p *Player) equipPosition(attr *item.ItemAttr) int {
@@ -398,6 +525,14 @@ func (p *Player) equipPosition(attr *item.ItemAttr) int {
 		return protocol.U_ARMRINGR
 	}
 	return -1
+}
+
+// EquipPosition 返回物品装备后的位置（用于 QFunction @TakeOn<位置> 触发）。
+func (p *Player) EquipPosition(attr *item.ItemAttr) int {
+	if attr == nil {
+		return -1
+	}
+	return p.equipPosition(attr)
 }
 
 // TakeOnItem equips the bag item at bagIdx into the matching equipment slot.
@@ -476,14 +611,79 @@ func (p *Player) AddMagic(magic *protocol.THumMagic) bool {
 	return true
 }
 
+// ApplyGroupItems 计算套装（物品组）加成，规则与 ObjActor.pas 的套装属性一致。
+func (p *Player) ApplyGroupItems() {
+	p.GroupItems = p.GroupItems[:0]
+
+	groups := item.GetDefaultGroupItems().Match(itemUseIndexes(p), itemUseOccupied(p))
+	if len(groups) == 0 {
+		return
+	}
+
+	p.GroupItems = append(p.GroupItems, groups...)
+
+	for _, group := range groups {
+		if group == nil {
+			continue
+		}
+
+		p.MaxHP = item.RateValue(group.Rate[item.GroupRateMaxHP], p.MaxHP)
+		p.MaxMP = item.RateValue(group.Rate[item.GroupRateMaxMP], p.MaxMP)
+
+		p.AddAbility.AC = item.RateValue(group.Rate[item.GroupRateAC], p.AddAbility.AC)
+		p.AddAbility.MAC = item.RateValue(group.Rate[item.GroupRateMAC], p.AddAbility.MAC)
+		p.AddAbility.DC = item.RateValue(group.Rate[item.GroupRateDC], p.AddAbility.DC)
+		p.AddAbility.MC = item.RateValue(group.Rate[item.GroupRateMC], p.AddAbility.MC)
+		p.AddAbility.SC = item.RateValue(group.Rate[item.GroupRateSC], p.AddAbility.SC)
+		p.AddAbility.CC = item.RateValue(group.Rate[item.GroupRateCC], p.AddAbility.CC)
+
+		p.AddAbility.HitPoint = uint16(item.RateValue(group.Rate[item.GroupRateHit], int32(p.AddAbility.HitPoint)))
+		p.AddAbility.SpeedPoint = uint16(item.RateValue(group.Rate[item.GroupRateSpeed], int32(p.AddAbility.SpeedPoint)))
+		p.AddAbility.AntiMagic = uint16(item.RateValue(group.Rate[item.GroupRateAntiMagic], int32(p.AddAbility.AntiMagic)))
+		p.AddAbility.AntiPoison = uint16(item.RateValue(group.Rate[item.GroupRateAntiPoison], int32(p.AddAbility.AntiPoison)))
+		p.AddAbility.PoisonRecover = uint16(item.RateValue(group.Rate[item.GroupRatePoisonRecover], int32(p.AddAbility.PoisonRecover)))
+		p.AddAbility.HealthRecover = uint16(item.RateValue(group.Rate[item.GroupRateHealthRecover], int32(p.AddAbility.HealthRecover)))
+		p.AddAbility.SpellRecover = uint16(item.RateValue(group.Rate[item.GroupRateSpellRecover], int32(p.AddAbility.SpellRecover)))
+
+		for flag, value := range group.Flag {
+			if value {
+				p.GroupFlags[flag] = true
+			}
+		}
+	}
+}
+
+func itemUseIndexes(p *Player) [item.UseItemCount]uint16 {
+	var indexes [item.UseItemCount]uint16
+	for i := 0; i < item.UseItemCount; i++ {
+		indexes[i] = p.UseItems[i].Index
+	}
+	return indexes
+}
+
+func itemUseOccupied(p *Player) [item.UseItemCount]bool {
+	var occupied [item.UseItemCount]bool
+	for i := 0; i < item.UseItemCount; i++ {
+		occupied[i] = p.UseItems[i].MakeIndex != 0
+	}
+	return occupied
+}
+
+func (p *Player) HasGroupFlag(flag int) bool {
+	if flag < 0 || flag >= item.GroupFlagCount {
+		return false
+	}
+	return p.GroupFlags[flag]
+}
+
 func (p *Player) AddExp(amount int64) bool {
 	if amount <= 0 {
 		return false
 	}
 
-	p.lock.Lock()
-	defer p.lock.Unlock()
+	leveledUp := false
 
+	p.lock.Lock()
 	p.Ability.Exp += uint32(amount)
 	needExp := ExpForLevel(p.Level)
 	p.Ability.MaxExp = needExp
@@ -493,9 +693,14 @@ func (p *Player) AddExp(amount int64) bool {
 		p.Level++
 		p.Ability.Level = p.Level
 		p.Ability.MaxExp = ExpForLevel(p.Level)
-		return true
+		leveledUp = true
 	}
-	return false
+	p.lock.Unlock()
+
+	if leveledUp && OnPlayerLevelUp != nil {
+		OnPlayerLevelUp(p)
+	}
+	return leveledUp
 }
 
 func ExpForLevel(level int32) uint32 {
@@ -581,7 +786,31 @@ func GetPlayerManager() *PlayerManager {
 }
 
 func (p *Player) SendMessage(msg string) {
+	if SendMessageToPlayer != nil {
+		SendMessageToPlayer(p, msg)
+	}
 }
+
+// SendMessageToPlayer 由服务端注入，用于把系统消息发送给指定玩家。
+var SendMessageToPlayer func(player *Player, msg string)
+
+// OnPlayerLevelUp 由服务端注入，用于触发升级脚本（QFunction @PlayLevelUp）。
+var OnPlayerLevelUp func(player *Player)
+
+// OnPlayerDie 由服务端注入，用于触发死亡脚本（QFunction @PlayDie）。
+var OnPlayerDie func(player *Player, killer Actor)
+
+// OnHeroCreated 由服务端注入，用于触发英雄创建脚本（QFunction @MasterOK）。
+var OnHeroCreated func(player *Player, hero *Hero)
+
+// OnHorseChanged 由服务端注入，用于触发骑马脚本（QFunction @OnHorse）。
+var OnHorseChanged func(player *Player, on bool)
+
+// OnMapMove 由服务端注入，用于脚本 MAPMOVE 的真实换地图与客户端同步。
+var OnMapMove func(player *Player, mapName string, x, y int)
+
+// OnPlayerScatter 由服务端注入，用于触发 @ScatterBagItems（死亡散落背包）。
+var OnPlayerScatter func(killer, dead *Player, itemName, mapName string, x, y int)
 
 func (p *Player) Kick() {
 	p.Alive = false
@@ -615,6 +844,8 @@ func (p *Player) Die(killer Actor) {
 		}
 	}
 
+	p.scatterBagItems(killer)
+
 	if SendPacketToMap != nil && p.MapName != "" {
 		msg := &protocol.TDefaultMessage{
 			Recog:  p.ID,
@@ -623,15 +854,83 @@ func (p *Player) Die(killer Actor) {
 			Tag:    uint16(p.Y),
 			Series: uint16(p.Direction),
 		}
-		data := make([]byte, 0, 14+20)
+		data := make([]byte, 0, protocol.SizeDefaultMessage+20)
 		data = append(data, msg.Pack()...)
 		data = append(data, p.GetCharDesc().Pack()...)
 		SendPacketToMap(p.MapName, p.X, p.Y, p.viewRange(), data)
+	}
+
+	if OnPlayerDie != nil {
+		OnPlayerDie(p, killer)
 	}
 }
 
 func FindPlayerByName(name string) *Player {
 	return GetPlayerManager().GetPlayerByName(name)
+}
+
+// DieScatterBagRate 对应 g_Config.nDieScatterBagRate（默认 3，即 1/3 概率）。
+var DieScatterBagRate = 3
+
+// scatterBagItems 死亡时按概率把背包物品散落到地面（对应 TPlayObject.ScatterBagItems）。
+func (p *Player) scatterBagItems(killer Actor) {
+	if len(p.BagItems) == 0 {
+		return
+	}
+
+	killerPlayer, _ := killer.(*Player)
+	scatterAll := DieScatterBagRate <= 1
+	kept := make(TBagItems, 0, len(p.BagItems))
+
+	for _, it := range p.BagItems {
+		if it == nil {
+			continue
+		}
+		if !scatterAll && rand.Intn(DieScatterBagRate) != 0 {
+			kept = append(kept, it)
+			continue
+		}
+
+		attr := item.GetItemByIndex(int(it.Index))
+		if attr == nil {
+			kept = append(kept, it)
+			continue
+		}
+
+		userItem := ToUserItem(it)
+		if userItem == nil {
+			kept = append(kept, it)
+			continue
+		}
+		userItem.MakeIndex = item.DefaultItemManager.GetNextIndex()
+
+		x := p.X + rand.Intn(3) - 1
+		y := p.Y + rand.Intn(3) - 1
+		drop := &item.ItemDrop{
+			Item:       userItem,
+			MapName:    p.MapName,
+			X:          x,
+			Y:          y,
+			DropTime:   time.Now().Unix(),
+			CreateTime: time.Now(),
+		}
+		if killerPlayer != nil {
+			drop.OwnerID = killerPlayer.ID
+			drop.ProtectFor = item.DefaultPickupProtect
+		}
+
+		if item.DefaultItemManager.AddItem(drop) == 0 {
+			kept = append(kept, it)
+			continue
+		}
+		BroadcastItemShow(drop)
+
+		if killerPlayer != nil && OnPlayerScatter != nil {
+			OnPlayerScatter(killerPlayer, p, attr.Name, p.MapName, x, y)
+		}
+	}
+
+	p.BagItems = kept
 }
 
 func ToUserItem(src *TItem) *item.TUserItem {
@@ -648,6 +947,7 @@ func ToUserItem(src *TItem) *item.TUserItem {
 	copy(dst.Value[:], src.Value[:])
 	copy(dst.AddValue[:], src.AddValue[:])
 	copy(dst.AddPoint[:], src.AddPoint[:])
+	copy(dst.AddValue2[:], src.AddValue2[:])
 	return dst
 }
 
@@ -665,6 +965,7 @@ func ToActorItem(src *item.TUserItem) *TItem {
 	copy(dst.Value[:], src.Value[:])
 	copy(dst.AddValue[:], src.AddValue[:])
 	copy(dst.AddPoint[:], src.AddPoint[:])
+	copy(dst.AddValue2[:], src.AddValue2[:])
 	return dst
 }
 
@@ -682,5 +983,6 @@ func TItemToProtocolTUserItem(src *TItem) *protocol.TUserItem {
 	copy(dst.Value[:], src.Value[:])
 	copy(dst.AddValue[:], src.AddValue[:])
 	copy(dst.AddPoint[:], src.AddPoint[:])
+	copy(dst.AddValue2[:], src.AddValue2[:])
 	return dst
 }

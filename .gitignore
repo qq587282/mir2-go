@@ -47,7 +47,9 @@ test_out.txt
 
 # Text files (do not track)
 *.txt
+!envir/**/*.txt
 
-# Markdown documents: only README.md is tracked
+# Markdown documents: only README.md and PORTING_PLAN.md are tracked
 *.md
 !README.md
+!PORTING_PLAN.md

@@ -219,27 +219,6 @@ func forwardM2ToClient(sess *network.GateSession, conn net.Conn) {
 	}
 }
 
-func encode6Bit(data []byte) string {
-	result := make([]byte, 0, len(data)*2)
-	var buffer, bits int
-
-	for i := 0; i < len(data); i++ {
-		buffer = (buffer << 8) | int(data[i])
-		bits += 8
-
-		for bits >= 6 {
-			bits -= 6
-			result = append(result, byte((buffer>>bits)&0x3F)+0x3C)
-		}
-	}
-
-	if bits > 0 {
-		result = append(result, byte((buffer<<(6-bits))&0x3F)+0x3C)
-	}
-
-	return string(result)
-}
-
 func onDisconnect(sess *network.GateSession) {
 	fmt.Printf("!!! Player disconnected: %s session=%d !!!\n", sess.Addr, sess.SessionID)
 	logger.Info("Player disconnected from RunGate",
@@ -285,8 +264,8 @@ func onRunMessage(sess *network.GateSession, data []byte) {
 		fmt.Printf("!!! Client message: session=%d, encoded_len=%d, decoded_len=%d, decoded=%x !!!\n",
 			sess.SessionID, len(encoded), len(decoded), decoded)
 
-		if len(decoded) < 14 {
-			fmt.Printf("!!! Session %d: decoded data too short (need at least 14 bytes for TDefaultMessage) !!!\n", sess.SessionID)
+		if len(decoded) < protocol.SizeDefaultMessage {
+			fmt.Printf("!!! Session %d: decoded data too short (need at least %d bytes for TDefaultMessage) !!!\n", sess.SessionID, protocol.SizeDefaultMessage)
 			return
 		}
 
@@ -339,26 +318,26 @@ func onRunMessage(sess *network.GateSession, data []byte) {
 	fmt.Printf("!!! Session %d: non-# message, len=%d !!!\n", sess.SessionID, len(data))
 }
 
+func encode6Bit(data []byte) string {
+	return protocol.EncodeBuffer(data)
+}
+
 func decode6Bit(s string) []byte {
-	result := make([]byte, 0, len(s)*6/8)
-	var buffer, bits int
-
-	for i := 0; i < len(s); i++ {
-		ch := int(s[i])
-		if ch < 0x3C {
-			continue
-		}
-		value := ch - 0x3C
-		buffer = (buffer << 6) | value
-		bits += 6
-
-		if bits >= 8 {
-			bits -= 8
-			result = append(result, byte(buffer>>bits))
-			buffer &= (1 << bits) - 1
-		}
+	result, err := protocol.DecodeBuffer(s)
+	if err != nil {
+		return nil
 	}
-
-	fmt.Printf("    decode6Bit: input_len=%d, output_len=%d, output=%x\n", len(s), len(result), result)
 	return result
+}
+
+func encodeString(s string) string {
+	return protocol.EncodeString(s)
+}
+
+func decodeString(s string) string {
+	result, err := protocol.DecodeBuffer(s)
+	if err != nil {
+		return ""
+	}
+	return string(result)
 }

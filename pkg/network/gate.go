@@ -320,18 +320,11 @@ func DecodeMessages(buffer []byte) [][]byte {
 	var messages [][]byte
 	pos := 0
 
-	for pos+14 <= len(buffer) {
-		msgLen := binary.LittleEndian.Uint16(buffer[pos+12 : pos+14])
-		totalLen := 14 + int(msgLen)
-
-		if pos+totalLen > len(buffer) {
-			break
-		}
-
-		msg := make([]byte, msgLen)
-		copy(msg, buffer[pos+14:pos+totalLen])
+	for pos+protocol.SizeDefaultMessage <= len(buffer) {
+		msg := make([]byte, protocol.SizeDefaultMessage)
+		copy(msg, buffer[pos:pos+protocol.SizeDefaultMessage])
 		messages = append(messages, msg)
-		pos += totalLen
+		pos += protocol.SizeDefaultMessage
 	}
 
 	return messages

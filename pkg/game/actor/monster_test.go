@@ -135,7 +135,7 @@ func TestMonsterBroadcastPackets(t *testing.T) {
 	mon.Y = 20
 	mon.BroadcastAppear()
 
-	if len(captured) < 14 {
+	if len(captured) < protocol.SizeDefaultMessage {
 		t.Fatalf("expected appear packet, got %d bytes", len(captured))
 	}
 

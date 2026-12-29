@@ -38,7 +38,7 @@ func (m *TMonster) broadcast(ident uint16, param, tag, series uint16, body []byt
 		Series: series,
 	}
 
-	data := make([]byte, 0, 14+len(body))
+	data := make([]byte, 0, protocol.SizeDefaultMessage+len(body))
 	data = append(data, msg.Pack()...)
 	data = append(data, body...)
 	SendPacketToMap(m.MapName, m.X, m.Y, m.viewRange(), data)
@@ -94,7 +94,7 @@ func (m *TMonster) broadcastStruck(ident uint16, recog int32, damage, hp, mp, ma
 		Series: uint16((uint32(damage) >> 16) & 0xFFFF),
 	}
 
-	data := make([]byte, 0, 14+len(body))
+	data := make([]byte, 0, protocol.SizeDefaultMessage+len(body))
 	data = append(data, msg.Pack()...)
 	data = append(data, body...)
 	SendPacketToMap(m.MapName, m.X, m.Y, m.viewRange(), data)
@@ -116,7 +116,7 @@ func (m *TMonster) BroadcastSpell(skillID uint16, x, y int) {
 		Tag:   uint16(y),
 	}
 
-	data := make([]byte, 0, 14+4)
+	data := make([]byte, 0, protocol.SizeDefaultMessage+4)
 	data = append(data, msg.Pack()...)
 	data = append(data, []byte(strconv.Itoa(int(skillID)))...)
 	SendPacketToMap(m.MapName, m.X, m.Y, m.viewRange(), data)
@@ -139,7 +139,7 @@ func (h *Hero) broadcast(ident uint16, param, tag, series uint16, body []byte) {
 		Series: series,
 	}
 
-	data := make([]byte, 0, 14+len(body))
+	data := make([]byte, 0, protocol.SizeDefaultMessage+len(body))
 	data = append(data, msg.Pack()...)
 	data = append(data, body...)
 	SendPacketToMap(h.MapName, h.X, h.Y, h.viewRange(), data)
@@ -185,7 +185,7 @@ func (h *Hero) BroadcastStruck(damage int32) {
 		Series: uint16((uint32(damage) >> 16) & 0xFFFF),
 	}
 
-	data := make([]byte, 0, 14+len(body))
+	data := make([]byte, 0, protocol.SizeDefaultMessage+len(body))
 	data = append(data, msg.Pack()...)
 	data = append(data, body...)
 	SendPacketToMap(h.MapName, h.X, h.Y, h.viewRange(), data)
@@ -248,7 +248,7 @@ func (p *Player) BroadcastStruck(damage int32) {
 		Series: uint16((uint32(damage) >> 16) & 0xFFFF),
 	}
 
-	data := make([]byte, 0, 14+len(body))
+	data := make([]byte, 0, protocol.SizeDefaultMessage+len(body))
 	data = append(data, msg.Pack()...)
 	data = append(data, body...)
 	SendPacketToMap(p.MapName, p.X, p.Y, p.viewRange(), data)
@@ -276,7 +276,7 @@ func BroadcastItemShow(drop *item.ItemDrop) {
 		Ident: protocol.SM_ITEMSHOW,
 	}
 
-	packet := make([]byte, 0, 14+len(data))
+	packet := make([]byte, 0, protocol.SizeDefaultMessage+len(data))
 	packet = append(packet, msg.Pack()...)
 	packet = append(packet, data...)
 	SendPacketToMap(drop.MapName, drop.X, drop.Y, defaultViewRange, packet)
@@ -296,7 +296,7 @@ func BroadcastItemHide(drop *item.ItemDrop) {
 	data[2] = byte(drop.Y & 0xFF)
 	data[3] = byte((drop.Y >> 8) & 0xFF)
 
-	packet := make([]byte, 0, 14+len(data))
+	packet := make([]byte, 0, protocol.SizeDefaultMessage+len(data))
 	packet = append(packet, msg.Pack()...)
 	packet = append(packet, data...)
 	SendPacketToMap(drop.MapName, drop.X, drop.Y, defaultViewRange, packet)

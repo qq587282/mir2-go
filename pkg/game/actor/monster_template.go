@@ -240,6 +240,7 @@ func NewMonsterFromTemplate(name string) *TMonster {
 	mon.NoDropItem = tpl.NoDropItem
 	mon.NoGold = tpl.NoGold
 	mon.DropItemList = append(mon.DropItemList, tpl.DropItems...)
+	mon.ApplyMir3Ability()
 	for _, sk := range tpl.Skills {
 		if sk != nil {
 			skillCopy := *sk
@@ -297,5 +298,12 @@ func (m *TMonster) MakeDropUserItem(drop *DropItem) *item.TUserItem {
 
 	userItem.Dura = drop.MaxDura
 	userItem.DuraMax = drop.MaxDura
+
+	if attr != nil {
+		userItem.Dura = attr.DuraMax
+		userItem.DuraMax = attr.DuraMax
+		item.RandomUpgrade(userItem, attr)
+	}
+
 	return userItem
 }

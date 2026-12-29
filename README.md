@@ -812,6 +812,379 @@ Decoded (31 bytes): ...
 
 3. 如果遇到问题，检查服务器日志获取详细信息
 
+## 寄售/集市系统 (2026-12-29)
+
+移植自 `M2Engine/SellEngn.pas` 与 `ObjNpc.pas` 的 `TMerchant` 寄售相关方法。
+
+- 新增 `pkg/game/market`：寄售引擎（全量/按角色/按物品名/按类别索引、分页、税金、过期清理、JSON 持久化）
+- 新增 `cmd/m2server/market_handlers.go`：上架、购买、查询、取回金币
+- 支持客户端协议：
+  - `CM_SENDSELLOFFITEM (4004)` 上架，`body` 为 `物品名/价格`
+  - `CM_SENDBUYSELLOFFITEM (4005)` 购买
+  - `CM_SENDQUERYSELLOFFITEM (4006)` 物品详情
+  - `CM_SENDSELLOFFGOODSLIST (20008)` 集市列表（0 全部 / 1 衣服 / 2 武器 / 3 首饰 / 4 护身符 / 5 其他 / 6 我的 / 7 已售 / 8 搜索）
+  - `CM_SENDGETSELLITEMGOLD (20013)` 取回已售金币
+- 配置项（`config.yaml`）：
+  ```yaml
+  market:
+    taxrate: 10      # 寄售税金百分比
+    maxcount: 10     # 每个角色最多上架数量
+    datadir: "Market_SellOff"
+  ```
+- 数据文件：`Market_SellOff/UserSellOff.json`
+
+## 协议修正 (2026-12-29)
+
+源码 `M2Engine/Grobal2.pas` 使用 `HEROVERSION = 1`，因此物品相关结构按英雄版布局实现：
+
+| 结构 | 修正前 | 修正后 |
+| --- | --- | --- |
+| `TStdItem` | 80 字节 | 141 字节 |
+| `TUserItem` | 60 字节 | 74 字节（新增 `btValue2`） |
+| `TClientItem` | 88 字节 | 149 字节 |
+| `TClientSellItem` | - | 172 字节 |
+| `TUserStateInfo` | 1199 字节 | 1992 字节 |
+
+同时修正：
+
+- `TStdItem.Name` 改为 Pascal 短字符串（长度前缀），此前物品名会导致客户端解析错位
+- 新增 `pkg/protocol/encode6bit.go`：`Encode6BitBuf`/`Decode6BitBuf`、`EncodeBuffer`、
+  `DateTimeToDouble`/`DoubleToDateTime`、`GetDayCount`、`SetPascalString`/`PascalString`
+- 删除 `cmd/m2server/main.go` 中未使用且存在运算符优先级问题的 `encodeString`
+
+模块移植进度与后续任务见 [PORTING_PLAN.md](PORTING_PLAN.md)。
+
+## 决斗系统 (2026-12-29)
+
+移植自 `M2Engine/DuelEngn.pas` 与 `ObjActor.pas` 的决斗相关流程。
+
+- 新增 `pkg/game/duel`：决斗记录（双方押金、胜负、赌注物品）、`Defeat`/`Settle` 结算、
+  JSON 持久化（`Duel_DuelOff/Duel.json`）
+- 新增 `cmd/m2server/duel_handlers.go`：决斗请求、增删赌注、修改押金、确认、取消、死亡结算
+- 支持客户端协议：`CM_DUELTRY (4078)`、`CM_DUELADDITEM (4079)`、`CM_DUELDELITEM (4080)`、
+  `CM_DUELCANCEL (4081)`、`CM_DUELCHGGOLD (4082)`、`CM_DUELEND (4083)` 及对应
+  `SM_DUEL* (4084-4096)`
+- 玩家死亡时若存在决斗关系，胜者获得双方押金与全部赌注物品
+
+## 玩家摆摊 / 物品组 / 地图标记 / 掉落物 (2026-12-29)
+
+- 玩家摆摊（`pkg/game/actor/store.go`、`cmd/m2server/store_handlers.go`）：
+  `CM_STARTSTORE (5115)`、`CM_STOPSTORE (5116)`、`CM_QUERYSTORE (5117)`、
+  `CM_BUYSTOREITEM (5121)`，摊位物品保留在背包，仅 `OPENSTORE` 地图允许摆摊
+- 物品组/套装（`pkg/game/item/group.go`）：读取 `envir/GroupItems.txt`，
+  按穿戴部位匹配并应用 `FLD_RATE1..20` 百分比加成与 `FLD_FLAG1..20` 特殊状态
+- 地图标记（`pkg/game/map/mapinfo.go`）：解析 `envir/MapInfo.txt`，
+  进入地图时发送 `SM_SENDSNOW (5113)`、`SM_SENDM3FOG (5219)`
+- 地面掉落物（`pkg/game/item`）：归属保护（默认 2 分钟）、限时物品按 `MaxDate` 过期、
+  掉落物默认 1 小时后清理
+
+## 物品随机属性与文本数据表 (2026-12-29)
+
+- 移植 `ItmUnit.pas` 随机属性：`pkg/game/item/addvalue.go`
+  - `CalcAddValue` / `MakeStdItem` 按 `StdMode` 叠加 `btValue`/`AddValue`（含神圣属性、需求等级/力量）
+  - `RandomUpgrade` 生成随机属性，概率取自源码默认值；怪物掉落装备时自动生成
+  - 背包/装备/交易/寄售/摊位/决斗的 `TStdItem` 统一经 `item.MakeStdItem` 生成
+- 数据表加载（可选，缺失时使用内置表）：
+  - `envir/StdItem.txt`：物品定义 CSV
+  - `envir/Magic.txt`：魔法定义 CSV
+
+- 特殊怪物（`ObjAxeMon.pas`）：`pkg/game/actor/monster.go` 新增 `RangedAttack`/`AttackMax`/`AttackCount`，
+  飞斧远程攻击（7 格内、连续 2 次后概率重置）并广播 `RM_FLYAXE (10202)`；
+  `AI_MODE_GUARD` 守卫只追击 `PKPoint > 0` 的玩家
+
+## 沙巴克攻城（部分完成）(2026-12-29)
+
+- `pkg/game/castle_war.go`：攻城登记、开战/结束状态机、占宫判定与归属转移、税收、
+  战区判定、JSON 持久化（`envir/Castle_<id>.json`）、`CastleConfig.txt` 配置
+- `cmd/m2server/castle_handlers.go`：启动加载、每 10 tick 推进状态机与王宫占宫检查、
+  关闭时保存、全服广播钩子
+- GM 命令：`@REGCASTLE`、`@STARTCASTLE`、`@STOPCASTLE`、`@CASTLEINFO`
+- `actor.Player.SendMessage` 现通过 `actor.SendMessageToPlayer` 钩子下发系统消息，
+  `@` 开头的 GM 命令在 `handleSay` 中统一分发
+
+## 角色数据持久化 (2026-12-29)
+
+- `cmd/m2server/player_persist.go`：角色完整快照（等级/经验/金币/HP/MP/坐标/朝向/PK/发型、
+  背包、穿戴装备、技能、仓库物品与金币）以 JSON 写入 `PlayerData` 字段
+- 选角登录时恢复，断开连接与关服时保存；`@` 命令与商店等改动自动落库
+
+## 城堡防御与总管 NPC (2026-12-29)
+
+- `pkg/game/castle_defense.go`：城门/城墙/守卫/弓箭手耐久与状态、和平期城墙免疫、
+  开门/关门广播 `SM_OPENDOOR_OK (612)` / `SM_CLOSEDOOR (614)`、`CastleDefense_<id>.json` 持久化
+- 沙巴克总管 NPC（ID 100）：`@攻城登记`、`@收取税金`、`@城门开关`、`@攻城状态`
+- `CM_OPENDOOR` 增加城门权限校验
+- `pkg/game/item/addvalue.go` 新增 `GetNewValue` / `UpgradeItemValue` / `UpgradeItemValueX`
+  （炼金石与装备升级）
+
+## NPC 脚本引擎 (2026-12-29)
+
+- `pkg/script/runner.go`：带玩家/NPC 上下文的脚本执行器
+  - `RunScript` / `RunScriptAt`，支持 `IF/ELSE/ENDIF`、`GOTO`、`CALL/RETURN`、`CLOSE`、`BREAK`
+  - `SAY`、`BUTTON`、`GIVE`、`TAKE`、`MAKE`、`DESTROY`、`REPAIR`、`UPGRADE`、`MAPMOVE`、
+    `KICK`、`SETVAR`、`CMPVAR`
+  - 条件：`CHECKLEVELEX`、`CHECKGOLD`、`CHECKITEM`、`CHECKGENDER`、`CHECKJOB`、
+    `CHECKPKPOINT`、`CHECKINMAP`、`CHECKRANGE`、`CHECKDEAD`、`CHECKSKILL`、`CHECKONLINE`、
+    `CHECKQUEST`、`CHECKRIDING`、`CHECKSTORE`、`CHECKHERO`、`CHECKGROUP`、`CHECKGUILDMEMBER`、`RANDOM`
+- `cmd/m2server/npc_script.go`：点击 NPC 时执行 `envir/Npc_<NPC名>.txt`，选择选项后按标签继续
+
+## 机器人 (2026-12-29)
+
+- `pkg/game/robot`：移植 `ObjRobot.pas` 的定时脚本机器人
+  - `envir/Robot_def/<名称>.txt`，`ROBOT_AUTORUN RUNNPC_LABEL RUNONMIN 5 @work`
+  - 支持 `RUNONWEEK/RUNONDAY/RUNONHOUR/RUNONMIN/RUNONSEC` 与 `DAY/HOUR/MIN/SEC` 间隔
+  - 机器人拥有独立角色数据（背包/金币），脚本复用 NPC 脚本引擎
+- 服务端启动加载 `envir/Robot_def`，主循环每秒推进；GM 命令 `@RELOADROBOT`
+- 脚本引擎新增 `OPENSHOP`、`SENDDEALMENU`、`SENDUPGRADEMSG`、`REVIVE`、
+  `GIVEHORSE`/`TAKEHORSE`、`GIVEHERO`/`CLEARHERO`、`CLEARSKILL`
+
+## 状态效果系统 (2026-12-29)
+
+- `pkg/game/actor/status.go`：移植 `m_wStatusTimeArr` 状态系统
+  - 16 种状态（毒/冰冻/石僵/禁魔/禁动/加速/隐身/防御/魔防/魔法盾/护身/失明/混乱/魔法强化）
+  - `MakeStatus`/`ClearStatus`/`ClearAllStatus`/`HasStatus`/`ProcessStatus`
+  - 冰冻/石僵禁止移动与施法，隐身对怪物不可见，防御/魔法盾减免伤害，Rage 提升攻击
+  - 主循环每秒推进状态；脚本支持 `SETSTATUS <状态> <强度> <秒>` / `CLEARSTATUS <状态>`
+
+## 个人机器人 (2026-12-29)
+
+- `pkg/game/robot/play_robot.go`：移植 `ObjPlayRobot.pas`
+  - `envir/Robot.txt`：`<角色名> <脚本名> 1`
+  - 按玩家记录执行时间；`RobotEnabled`（`TIMEOPEN`/`TIMECLOSE`）控制开关
+  - 服务端每秒为开启机器人的在线玩家推进；GM 命令 `@RELOADPLAYROBOT`
+- 脚本引擎新增 `RECALLGROUP`（召回队员）、`CLEARPET`（收回宠物）、`FORMATMSG`
+
+## Mir3 特殊怪物能力 (2026-12-29)
+
+- `pkg/game/actor/monster_ability.go`：移植 `ObjMonMir3.pas` 的特殊怪物 AI
+  - 治疗光环、闪电（禁魔）、范围攻击、雷击、群攻、毒素、反伤、地震眩晕
+  - `SpecialAbilityConfig`（间隔/范围/概率/强度/毒素），按怪物名称自动赋予
+  - 特殊能力接入 `AI_Attack` 与 `StruckBy`（反伤），治疗者接入 `AI_Idle`
+
+## 城堡守军与外部脚本 (2026-12-29)
+
+- `pkg/game/castle_guard.go`：启动时把 4 名守卫 + 12 名弓箭手生成到王宫地图（记录怪物 ID，
+  支持精确移除），攻城开始时补充生成
+- 脚本引擎支持 `CALL <文件> <标签>` / `PERFORM <文件> <标签>` 跨文件调用
+  （`script.ExternalScriptLoader`，服务端从 `envir/` 加载并复用缓存，带递归保护）
+
+## 银行与脚本细节 (2026-12-29)
+
+- 银行：脚本命令 `SAVEGOLD`/`GETGOLD`/`VIEWGOLD` + 条件 `CHECKBANK`（基于仓库金币），
+  示例 `envir/Npc_银行管理员.txt`
+- `#ACT`/`#ELSEACT` 动作块标记支持
+- `SENDMSG <类型> <文本>`：全服广播 / 带前缀广播 / 行会消息 / 系统消息 / 对话，
+  支持 `%s`/`%x`/`%y`/`%m`/`%d` 占位符
+- `CHANGEMODE <1|2|3> <0|1>`：管理员/超人/观察者模式
+
+## 协议修正：TDefaultMessage 12 字节 (2026-12-29)
+
+源码 `Common/Grobal2.pas` 的 `TDefaultMessage` 为 12 字节，而实现此前使用 14 字节（含 2 字节填充），
+所有消息体偏移错位 2 字节。现已统一为 `protocol.SizeDefaultMessage = 12`，并修正
+`cmd/m2server`、`cmd/loginsrv`、`cmd/rungate`、测试客户端与 `pkg/network` 的相关偏移；
+同时把 `cmd/logingate`、`cmd/loginsrv`、`cmd/rungate` 与全部测试工具的 6bit 编解码统一到
+`protocol.EncodeBuffer/DecodeBuffer`（旧实现存在 `&0x3F+0x3C` 运算符优先级错误）。
+新增协议与包布局回归测试；`bin/` 下各服务与工具均可正常编译，M2Server 启动验证通过。
+
+## 跨服消息与最终回归 (2026-12-29)
+
+- 源码中 `SendServerGroupMsg(SS_204/211/212)` 全部被注释，跨服广播实际未启用；
+  仅保留 `SS_OPENSESSION`/`SS_CLOSESESSION` 会话绑定与解绑（已加测试覆盖）
+- 全量回归：`gofmt`、`go vet`、`go build ./...`、`go test ./...` 全绿；
+  `bin/` 下 5 个服务与全部测试工具编译通过，M2Server 启动验证通过
+
+## 物品/魔法数据支持数据库加载 (2026-12-29)
+
+原始服务端的数据表就是 SQL（`StdItems` / `Magic`），因此 **SQLite 完全可用**：
+
+- `pkg/db` 新增 `QueryMap`（MySQL/SQLite 共用实现，Memory 明确报错回退）
+- 启动时优先 `SELECT * FROM StdItems` / `SELECT * FROM Magic`，失败再回退
+  `envir/StdItem.txt`、`envir/Magic.txt`，最后用内置表
+- 若用 SQLite 但 `CGO_ENABLED=0`，会提示需开启 cgo 或改用 mysql/memory
+
+## 魔法特效按 MagicID 扩展 (2026-12-29)
+
+- `pkg/game/skill/magic_by_id.go`：按 MagicID 实现魔法盾、神圣战甲、隐身、抗拒火环、
+  野蛮冲撞、狮子吼、群体治疗、召唤（骷髅/神兽/月灵）、战意/魔法强化/终极强化、
+  展现弱点、火系范围魔法等
+- `ApplyEffect` 优先按 MagicID 派发，未命中再按元素类型处理
+- `LoadExtendedMagics` 补齐内置魔法表；`distance` 使用切比雪夫距离，`pushAway` 处理击退
+
+## 近战技能实现 (2026-12-29)
+
+- `cmd/m2server/melee_skill.go`：重击/坚强击/攻杀/刺杀/半月弯刀/烈火剑法/双龙斩/交叉斩
+  - 耗蓝校验（需已学技能、MP 足够）
+  - 伤害倍率与范围：正面 1 格、直线 2 格（刺杀）、周围 8 格（半月/交叉）
+  - 受 Rage 攻击加成与目标物理减免影响
+- `findActorAnywhere` 支持按地图回退查找对象，避免未注册对象结算失败
+- `getMap` 在 `MapMgr` 未初始化时回退全局地图管理器
+
+## 召唤物管理与延迟范围伤害 (2026-12-29)
+
+- `pkg/game/actor/summon.go`：召唤物归属（`SummonOwnerID`）、到期时间、主循环清理、
+  玩家下线清除（`DismissSummons`）
+- `pkg/game/skill/pending.go`：延迟范围伤害（`ScheduleArea` / `ProcessPending`），
+  流星火雨 600ms、火域 400ms，落地时广播 `RM_MAGICFIRE` 并对范围内目标结算
+
+## 召唤物跟随与剩余技能 (2026-12-29)
+
+- 召唤物跟随主人（2 格内待命、12 格外传送），主人死亡后停止跟随
+- 新增技能：冰锥/红 strike/开天斩减速、吸血、镜像、诅咒、净化、复活、空间锁定、召唤召回
+
+## `#SAY` 区块与 `SENDMSG` 颜色 (2026-12-29)
+
+- `#SAY` 后连续纯文本行合并为一段对话，遇到命令关键字/空行/标签结束
+- `SENDMSG 5/6/7` 映射红/绿/蓝前景色，经 `sendSystemMessageColor` 写入
+  `SM_SYSMESSAGE` 的 `Param`/`Tag`
+
+## `#ACT`/`#ELSEACT` 多分支 (2026-12-29)
+
+- `#IF` 为假时跳过 `#ACT` 块并执行 `#ELSEACT`；为真时顺序执行并在 `#ELSEACT` 处跳过 else 分支
+- 支持无 `#ELSEACT` 的写法与嵌套分支
+
+## 项目规模与验证状态 (2026-12-29)
+
+- 92 个 Go 源文件、57 个测试文件、302 个测试函数，约 33,700 行
+- `gofmt` 无差异、`go vet` 无告警、`go build ./...` 通过、`go test -count=1 ./...` 11 个包全绿
+- `bin/` 下 5 个服务（m2server/loginsrv/logingate/rungate/selserver）与全部测试工具可编译
+- M2Server 启动验证：地图加载、怪物生成、城堡（守军 16）、机器人、NPC 脚本、银行示例脚本
+
+## 压测与性能基准 (2026-12-29)
+
+- 新增基准测试：协议 Pack/Unpack（0 allocs）、6bit 编解码、`TUserItem`/`TClientItem`、
+  网络包编解码、怪物 `Think`/索敌、状态推进、能力重算、脚本执行/解析
+- 并发压测：200 客户端 × 5 条消息全部到达；`MaxSessions` 上限正确拒绝超额连接
+
+## MonGen.txt 解析兼容 (2026-12-29)
+
+- 支持带空格的怪物名（引号内空格保留）
+- 支持 `loadgen <文件名>` 引入 `envir/MonGen/` 分文件（4 层递归保护）
+- 字段顺序与 `LocalDB.pas` 一致；新增示例 `envir/MonGen.txt`
+
+## 热重载 GM 命令 (2026-12-29)
+
+- `@RELOADNPC`：清空 NPC 脚本缓存
+- `@RELOADMONGEN`：重新加载 `envir/MonGen.txt`
+- `@RELOADITEM`：重新加载物品/魔法表（数据库 → 文本 → 内置）
+
+## 脚本 `CALL` 返回位置修复 (2026-12-29)
+
+- 调用外部脚本前保存 `CurScript`/`CurLine`，返回后恢复
+- 返回后显式推进到下一行，修复重复执行同一 `CALL` 导致的死循环
+- 支持在 `#IF`/`#ACT` 分支内调用，返回后继续执行后续行
+
+## 英雄背包/装备与行会同盟 (2026-12-29)
+
+- 英雄背包：查询/穿戴/脱下/服药/丢弃、主仆背包互转、直接穿脱
+  （`CM_QUERYHEROBAGITEMS`、`CM_HEROTAKEONITEM`、`CM_HEROTAKEOFFITEM`、`CM_HEROEAT`、
+  `CM_HERODROPITEM`、`CM_MASTERBAGTOHEROBAG`、`CM_HEROBAGTOMASTERBAG`、
+  `CM_HEROTAKEONITEMFROMMASTER`、`CM_HEROTAKEOFFITEMTOMASTER`）
+- 行会同盟：`CM_GUILDALLY` / `CM_GUILDBREAKALLY`，`AddAlly`/`DelAlly` 改为双向维护
+
+## 剩余客户端消息补齐 (2026-12-29)
+
+- NPC 回收价查询（`CM_MERCHANTQUERYSELLPRICE`）、商品详情（`CM_USERGETDETAILITEM`）
+- 合成（`CM_USERMAKEDRUGITEM`，3 种配方）
+- 小地图（`CM_WANTMINIMAP`）、等级排行（`CM_QUERYUSERLEVELSORT`）
+- 骑马移动（`CM_HORSERUN`）、异常检测提示（`CM_SPEEDHACKUSER`）
+- `broadcastMessage` 在无 `server` 时回退到地图广播
+
+## 宝箱系统 (2026-12-29)
+
+- `CM_OPENITEMBOX` / `CM_GETSELBOXITEMNUM` / `CM_GETSELBOXITEM` / `CM_GETBACKITEMBOX`
+- 9 格随机奖励（木/银/金宝箱物品池），可逐格领取或整箱取回
+- `TClientBoxItem`（143 字节）与 6bit 编码的格子列表
+
+## 屠宰系统 (2026-12-29)
+
+- `CM_BUTCH (1007)`：屠宰动物尸体获得「兽皮」「生肉」，皮革耗尽后尸体风干为骷髅
+- 新增物品「兽皮」「生肉」（`EnsureButcherItems` 幂等注册）
+- 广播 `RM_BUTCH`/`RM_SKELETON`，回复 `SM_BUTCH`
+
+## 连续施法与英雄协同 (2026-12-29)
+
+- `CM_STARTSERIESPELL`/`CM_STOPSERIESPELL`：连续施法（每秒一次，MP 不足自动停止）
+- `CM_SENDFINDITEMINFO`：按名称查询物品信息
+- `CM_HEROGROUPATTACK`：英雄协同攻击；`CM_HEROMAGICKEYCHANGE`：英雄技能快捷栏
+- `CM_SENDSEARCHSELLITEM`：集市搜索别名
+
+## 玩家商店消息 (2026-12-29)
+
+- `CM_OPENSHOP (9000)`：查看指定玩家摊位的商品列表（复用 `SM_USERSTOREITEMS`）
+- `CM_BUYSHOPITEM (9002)`：购买摊位商品，金币/物品双向转移，
+  回复 `SM_BUYSHOPITEM_SUCCESS (9003)` / `SM_BUYSHOPITEM_FAIL (9004)`
+
+## 客户端消息缺口最终核对 (2026-12-29)
+
+- 159 个 `CM_*` 全部核对：133 个已在 M2Server 分发，19 个属登录/网关职责，
+  7 个源码无服务端逻辑
+- 新增 `CM_REPAIRFIRDRAGON`（英雄火龙鳞修理装备）
+- 自定义 `*HIT` 系列技能消息统一走 `handleSkillHit`
+
+## 健壮性与畸形报文回归 (2026-12-29)
+
+- `ensureSession` 统一会话数据创建，`SessionMap`/`Sessions` 全局表增加 nil 保护
+- `onMessage` 对短包、`RUNGATECODE` 头、随机字节不 panic
+- 协议解码对空包/截断包返回 nil，`EncodePacket` → `decodeDefault` 往返一致
+- 新增 `cmd/m2server/robustness_test.go`（畸形包、随机字节、未知 ident、协议截断、编码往返）
+
+## 源码核对后确认无需/无法移植 (2026-12-29)
+
+### 源码本身无实现或从未启用
+
+| 源码单元 / 消息 | 说明 |
+| --- | --- |
+| `AI3.pas` | `TAI3` 问答库（`MemA/MemB`），源码中从未实例化 |
+| `Mission.pas` | 仅 4 行，无实现 |
+| `CM_THROW (3005)` | 只在客户端 `Actor.pas`/`Main.pas` 处理，服务端无逻辑 |
+| `CM_1005` / `CM_1017` / `CM_1042` | 源码中无对应处理分支 |
+| `CM_SENDSELLOFFITEMLIST` | 仅服务端→客户端方向使用 |
+| 跨服 `SS_204` / `SS_211` / `SS_212` | 源码中全部被注释，仅保留 `SS_OPENSESSION`/`SS_CLOSESESSION` |
+
+### 已由 Go 原生实现覆盖
+
+| 源码单元 | Go 对应实现 |
+| --- | --- |
+| `ItemEvent.pas`（地面掉落物） | `pkg/game/item` 的 `ItemDrop` 与拾取计时 |
+| `MapPoint.pas`（路径点） | `pkg/game/map/pathfind.go` |
+| `FrnEngn.pas`（FrontEngine 数据库线程） | `pkg/db` |
+| `OnlineMsg.pas` / `NoticeM.pas` | GM 广播与系统消息命令 |
+| `AttackSabukWallConfig.pas` | 城堡攻城 GM 命令 |
+| `ObjGuard.pas` / `ObjAxeMon.pas` | `AI_MODE_GUARD` 守卫 AI、飞斧远程攻击 |
+| `BnkEngn.pas`（银行） | 源码为空框架且无独立协议，改由 NPC 脚本实现存取金币 |
+| 婚姻 NPC 面对面交互 | 以 `MARRY <名字>` / `DIVORCE` 脚本命令提供同等能力 |
+| `CM_CLICKEVENTICON` | 源码 `CmdUserCmd` → 功能脚本标签，现路由到 QFunction |
+
+### 无法移植
+
+| 源码单元 | 原因 |
+| --- | --- |
+| `PlugIn.pas` | 通过 `LoadLibrary` 加载 `M2Server.dll` 等 Pascal 编译插件的 Windows ABI；源码树内不含任何插件 DLL，Go 无法二进制兼容调用 |
+| `g_ManageNPC` 会员系统 | `@Member`/`@Login` 属商业化会员功能，客户端无对应入口 |
+| 部分 QFunction 标签 | `@ChangeItems`（物品交换）、`@AIStart`/`@AIStop`（个人机器人）、`@GotoDuelMap`（决斗地图）依赖尚未实现的子系统 |
+
+## 物品使用系统 (2026-12-29)
+
+- `CM_EAT` 完整实现 `ClientUseItems`：药水/食物/增益药、回城卷、随机传送石、地牢逃脱卷、
+  祝福油、行会回城卷、修复油/超级修复油、修复神水、技能书、按次数物品、解包/宝箱、聚灵珠
+- 新增真实换地图（`RM_CHANGEMAP` + `RM_SPACEMOVE_SHOW`），脚本 `MAPMOVE` 同步接入
+- `envir/UnbindList.txt` 捆绑物品表、`IncHealth/IncSpell` 每秒恢复
+- 死亡散落背包（`m2server.diescatterbagrate`，默认 3 → 1/3 概率），触发 `@ScatterBagItems`
+- 配置新增 `homemap/homex/homey/redhomemap/redhomex/redhomey/useitemspeed/bundlesize/diescatterbagrate`
+
+## QFunction 触发脚本 (2026-12-29)
+
+- 启动加载 `envir/Market/QFunction-0.txt`（`@RELOADNPC` 可刷新）
+- 触发点：装备/卸载、死亡、升级、杀人/杀怪、开箱、屠宰、丢弃、施法、聊天过滤、
+  骑马、决斗胜负、组队、上下线、获得英雄
+- 未定义标签自动忽略，避免误执行脚本开头
+
+## 婚姻系统 (2026-12-29)
+
+- 角色新增 `SpouseName`/`MarryCount`/`Divorced`（随角色快照持久化）
+- 脚本命令 `MARRY <角色名>` / `DIVORCE`，校验未婚、异性、同地图
+- 源码中该流程为 NPC 硬编码 + 面对面交互，现以脚本命令暴露同等能力
+
 ## 许可证
 
 MIT License - 详见 [LICENSE](LICENSE) 文件

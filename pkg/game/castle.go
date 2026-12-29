@@ -56,7 +56,27 @@ type TCastle struct {
 
 	SaveDate time.Time
 
+	HomeMap       string
+	HomeX         int
+	HomeY         int
+	WarHour       int
+	WarDuration   time.Duration
+	GetCastleTime time.Duration
+	ShowEndMsg    time.Duration
+	WarRangeX     int
+	WarRangeY     int
+
+	PendingAttacks map[int32]PendingAttack
+	AttackGuilds   map[int32]*guild.TGuild
+	ShowOverMsg    bool
+
 	Mutex sync.RWMutex
+}
+
+// PendingAttack 记录已登记的攻城公会与登记时间。
+type PendingAttack struct {
+	Guild *guild.TGuild
+	Date  time.Time
 }
 
 type TCastleManager struct {
@@ -315,17 +335,30 @@ func (cm *TCastleManager) LoadCastleConfig(filename string) error {
 
 func (cm *TCastleManager) Initialize() {
 	castle := &TCastle{
-		CastleID:   0,
-		CastleName: "沙巴克城",
-		MapName:    "0",
-		State:      CASTLE_STATE_OPEN,
-		WarDate:    time.Now(),
-		TodayDate:  time.Now(),
+		CastleID:       0,
+		CastleName:     "沙巴克城",
+		MapName:        "0",
+		State:          CASTLE_STATE_OPEN,
+		WarDate:        time.Now(),
+		TodayDate:      time.Now(),
+		WarHour:        defaultWarHour,
+		WarDuration:    defaultWarDuration,
+		GetCastleTime:  defaultGetCastle,
+		ShowEndMsg:     defaultShowEndMsg,
+		WarRangeX:      defaultWarRange,
+		WarRangeY:      defaultWarRange,
+		PendingAttacks: map[int32]PendingAttack{},
+		AttackGuilds:   map[int32]*guild.TGuild{},
+		RegUsers:       map[int32]bool{},
 	}
 
 	castle.Palace = &MapPoint{MapName: "0", X: 617, Y: 274}
 	castle.MainDoor = &MapPoint{MapName: "0", X: 679, Y: 330}
 	castle.BkWall = &MapPoint{MapName: "0", X: 655, Y: 274}
+	castle.SecretGate = &MapPoint{MapName: "0", X: 600, Y: 300}
+	castle.HomeMap = "0"
+	castle.HomeX = 300
+	castle.HomeY = 300
 
 	cm.AddCastle(castle)
 }

@@ -198,6 +198,21 @@ func (gm *TGuildManager) AddAlly(guildID, allyID int32) bool {
 	}
 
 	guild.AllyList = append(guild.AllyList, allyID)
+
+	// 同盟关系是双向的
+	if ally := gm.GetGuild(allyID); ally != nil {
+		exists := false
+		for _, id := range ally.AllyList {
+			if id == guildID {
+				exists = true
+				break
+			}
+		}
+		if !exists {
+			ally.AllyList = append(ally.AllyList, guildID)
+		}
+	}
+
 	return true
 }
 
@@ -210,6 +225,16 @@ func (gm *TGuildManager) DelAlly(guildID, allyID int32) bool {
 	for i, id := range guild.AllyList {
 		if id == allyID {
 			guild.AllyList = append(guild.AllyList[:i], guild.AllyList[i+1:]...)
+
+			// 同盟关系是双向的
+			if ally := gm.GetGuild(allyID); ally != nil {
+				for j, aid := range ally.AllyList {
+					if aid == guildID {
+						ally.AllyList = append(ally.AllyList[:j], ally.AllyList[j+1:]...)
+						break
+					}
+				}
+			}
 			return true
 		}
 	}

@@ -3,6 +3,7 @@ package db
 import (
 	"database/sql"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -42,6 +43,10 @@ type Database interface {
 
 	SaveQuestFlag(charID int32, flags []byte) error
 	LoadQuestFlag(charID int32) ([]byte, error)
+
+	// QueryMap 执行只读查询，以列名 → 值的形式返回全部结果行。
+	// 用于加载 StdItems / Magic 等原始数据表。
+	QueryMap(query string, args ...any) ([]map[string]any, error)
 }
 
 type DBConfig struct {
@@ -625,6 +630,51 @@ func (db *MySQLDB) LoadQuestFlag(charID int32) ([]byte, error) {
 	return flags, err
 }
 
+func (db *MySQLDB) QueryMap(query string, args ...any) ([]map[string]any, error) {
+	return queryMap(db.db, query, args...)
+}
+
+// queryMap 执行只读查询并把结果转换为列名 → 值的映射。
+func queryMap(conn *sql.DB, query string, args ...any) ([]map[string]any, error) {
+	rows, err := conn.Query(query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query failed: %w", err)
+	}
+	defer rows.Close()
+
+	columns, err := rows.Columns()
+	if err != nil {
+		return nil, fmt.Errorf("read columns: %w", err)
+	}
+
+	result := make([]map[string]any, 0)
+	for rows.Next() {
+		values := make([]any, len(columns))
+		pointers := make([]any, len(columns))
+		for i := range values {
+			pointers[i] = &values[i]
+		}
+		if err := rows.Scan(pointers...); err != nil {
+			return nil, fmt.Errorf("scan row: %w", err)
+		}
+
+		row := make(map[string]any, len(columns))
+		for i, col := range columns {
+			if v, ok := values[i].([]byte); ok {
+				row[col] = string(v)
+				continue
+			}
+			row[col] = values[i]
+		}
+		result = append(result, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate rows: %w", err)
+	}
+
+	return result, nil
+}
+
 func NewSQLiteDB(cfg DBConfig) (*SQLiteDB, error) {
 	db, err := sql.Open("sqlite3", cfg.Database)
 	if err != nil {
@@ -636,6 +686,9 @@ func NewSQLiteDB(cfg DBConfig) (*SQLiteDB, error) {
 	db.SetConnMaxLifetime(time.Hour)
 
 	if err := db.Ping(); err != nil {
+		if strings.Contains(err.Error(), "CGO_ENABLED=0") || strings.Contains(err.Error(), "requires cgo") {
+			return nil, fmt.Errorf("sqlite driver requires CGO_ENABLED=1 and a C compiler; rebuild with cgo enabled or use mysql/memory")
+		}
 		return nil, fmt.Errorf("failed to ping sqlite: %w", err)
 	}
 
@@ -1051,6 +1104,10 @@ func (db *SQLiteDB) LoadQuestFlag(charID int32) ([]byte, error) {
 	return flags, err
 }
 
+func (db *SQLiteDB) QueryMap(query string, args ...any) ([]map[string]any, error) {
+	return queryMap(db.db, query, args...)
+}
+
 type MemoryDB struct {
 	accounts      map[string]*Account
 	characters    map[int32]*Character
@@ -1259,4 +1316,9 @@ func (db *MemoryDB) LoadQuestFlag(charID int32) ([]byte, error) {
 		return flags, nil
 	}
 	return make([]byte, 16), nil
+}
+
+// QueryMap 在内存数据库中不可用，返回明确错误以便调用方回退到文本/内置数据。
+func (db *MemoryDB) QueryMap(query string, args ...any) ([]map[string]any, error) {
+	return nil, fmt.Errorf("memory database does not support QueryMap")
 }

@@ -1,0 +1,1213 @@
+package script
+
+import (
+	"fmt"
+	"math/rand"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/mir2go/mir2/pkg/game/actor"
+	"github.com/mir2go/mir2/pkg/game/item"
+	"github.com/mir2go/mir2/pkg/game/pet"
+	"github.com/mir2go/mir2/pkg/game/skill"
+)
+
+// Context 保存一次脚本执行所需的角色与 NPC 上下文。
+type Context struct {
+	Player *actor.Player
+
+	NPCName string
+	NPCMap  string
+	NPCX    int
+	NPCY    int
+
+	Variables map[string]string
+
+	SayText      []string
+	Buttons      []string
+	SystemText   []string
+	SystemColors []byte
+
+	Broadcast    func(text string)
+	GuildMessage func(player *actor.Player, text string)
+
+	Closed  bool
+	EndTime time.Time
+
+	OpenShop  bool
+	DealMenu  bool
+	UpgradeUI bool
+}
+
+func NewContext(player *actor.Player) *Context {
+	return &Context{
+		Player:    player,
+		Variables: make(map[string]string),
+	}
+}
+
+func (c *Context) Say(text string) {
+	if c == nil || text == "" {
+		return
+	}
+	c.SayText = append(c.SayText, text)
+}
+
+func (c *Context) Button(label string) {
+	if c == nil || label == "" {
+		return
+	}
+	c.Buttons = append(c.Buttons, label)
+}
+
+// System 记录一条系统消息（SENDMSG）。
+func (c *Context) System(text string) {
+	if c == nil || text == "" {
+		return
+	}
+	c.SystemText = append(c.SystemText, text)
+	c.SystemColors = append(c.SystemColors, 0)
+}
+
+// SystemWithColor 记录带前景色的系统消息。
+func (c *Context) SystemWithColor(text string, color byte) {
+	if c == nil || text == "" {
+		return
+	}
+	c.SystemText = append(c.SystemText, text)
+	c.SystemColors = append(c.SystemColors, color)
+}
+
+// RunScript 使用上下文执行脚本（Mir2 NPC 脚本的主要命令）。
+func (se *ScriptEngine) RunScript(script *Script, ctx *Context) error {
+	if script == nil || ctx == nil {
+		return fmt.Errorf("script: nil script or context")
+	}
+	return se.runWithContext(script, ctx, 0)
+}
+
+// RunScriptAt 从指定标签开始执行脚本（用于 NPC 对话选项跳转）。
+func (se *ScriptEngine) RunScriptAt(script *Script, ctx *Context, label string) error {
+	if script == nil || ctx == nil {
+		return fmt.Errorf("script: nil script or context")
+	}
+
+	start := 0
+	if label != "" {
+		if idx, ok := script.labelLine(normalizeLabel(label)); ok {
+			start = idx
+		}
+	}
+	return se.runWithContext(script, ctx, start)
+}
+
+func normalizeLabel(label string) string {
+	label = strings.TrimSpace(label)
+	label = strings.Trim(label, "[]")
+	label = strings.TrimPrefix(label, "@")
+	return label
+}
+
+// labelLine 把标签在原始文件中的行号映射为解析后脚本行的下标。
+func (s *Script) labelLine(label string) (int, bool) {
+	raw, ok := s.Labels[label]
+	if !ok {
+		return 0, false
+	}
+
+	best := 0
+	for i, line := range s.Lines {
+		if line.LineNum >= raw {
+			return i, true
+		}
+		best = i
+	}
+	return best, true
+}
+
+func (se *ScriptEngine) runWithContext(script *Script, ctx *Context, start int) error {
+	se.CurScript = script
+	se.CurLine = start
+
+	// Labels are recorded with raw file line numbers, so map them onto
+	// the parsed line slice.
+	labelIndex := make(map[string]int, len(script.Labels))
+	for label := range script.Labels {
+		if idx, ok := script.labelLine(label); ok {
+			labelIndex[label] = idx
+		}
+	}
+
+	callStack := make([]int, 0, 8)
+	labelStarts := make(map[int]bool, len(labelIndex))
+	for _, idx := range labelIndex {
+		labelStarts[idx] = true
+	}
+
+	for se.CurLine < len(script.Lines) {
+		if ctx.Closed {
+			return nil
+		}
+
+		line := script.Lines[se.CurLine]
+		next := se.CurLine + 1
+
+		switch line.Command {
+		case "IF":
+			if !se.checkConditionsFor(line.Conditions, ctx) {
+				next = skipBlock(script.Lines, se.CurLine)
+			}
+
+		case "ELSE":
+			next = skipBlock(script.Lines, se.CurLine)
+
+		case "ELSEACT":
+			// 顺序执行到 ELSEACT 说明 #IF 条件成立，跳过 else 分支
+			next = skipBlock(script.Lines, se.CurLine)
+
+		case "ENDIF":
+			// nothing
+
+		case "SAY":
+			ctx.Say(strings.Join(line.Params, " "))
+
+		case "NOSAY", "CLOSEALL":
+			// nothing
+
+		case "CLOSE":
+			ctx.Closed = true
+			return nil
+
+		case "BREAK":
+			return nil
+
+		case "RETURN":
+			if len(callStack) == 0 {
+				return nil
+			}
+			se.CurLine = callStack[len(callStack)-1]
+			callStack = callStack[:len(callStack)-1]
+			continue
+
+		case "CALL":
+			if se.callExternal(line.Params, ctx) {
+				se.CurLine = next
+				continue
+			}
+			if len(line.Params) > 0 {
+				if idx, ok := labelIndex[normalizeLabel(line.Params[0])]; ok {
+					callStack = append(callStack, next)
+					se.CurLine = idx
+					continue
+				}
+			}
+
+		case "PERFORM":
+			if se.callExternal(line.Params, ctx) {
+				se.CurLine = next
+				continue
+			}
+
+		case "GOTO":
+			if len(line.Params) > 0 {
+				if idx, ok := labelIndex[normalizeLabel(line.Params[0])]; ok {
+					se.CurLine = idx
+					continue
+				}
+			}
+
+		case "BUTTON":
+			if len(line.Params) > 0 {
+				ctx.Button(line.Params[0])
+			}
+
+		case "GIVE":
+			se.doGive(line.Params, ctx)
+
+		case "TAKE":
+			se.doTake(line.Params, ctx)
+
+		case "MAKE":
+			se.doMake(line.Params, ctx)
+
+		case "MAPMOVE":
+			se.doMapMoveCtx(line.Params, ctx)
+
+		case "SENDMSG":
+			se.doSendMsg(line.Params, ctx)
+
+		case "SETVAR":
+			se.doSetVar(line.Params, ctx)
+
+		case "GETVAR":
+			// 变量读取由 CMPVAR 使用
+
+		case "CMPVAR":
+			if compareCtxVariable(line.Params, ctx) {
+				// 条件成立时继续；不成立时跳到下一个 ELSE/ENDIF
+			} else {
+				se.CurLine = skipBlock(script.Lines, se.CurLine)
+				continue
+			}
+
+		case "KICK":
+			if ctx.Player != nil {
+				ctx.Player.Alive = false
+			}
+
+		case "UPGRADE":
+			se.doUpgrade(line.Params, ctx)
+
+		case "REPAIR":
+			se.doRepair(line.Params, ctx)
+
+		case "DESTROY":
+			se.doDestroy(line.Params, ctx)
+
+		case "DELAY":
+			// 简化为立即继续
+
+		case "OPENSHOP":
+			ctx.OpenShop = true
+
+		case "SENDDEALMENU":
+			ctx.DealMenu = true
+
+		case "SENDUPGRADEMSG":
+			ctx.UpgradeUI = true
+
+		case "REVIVE":
+			if ctx.Player != nil {
+				ctx.Player.Alive = true
+				if ctx.Player.HP <= 0 {
+					ctx.Player.HP = ctx.Player.MaxHP / 2
+				}
+			}
+
+		case "GIVEHORSE":
+			if ctx.Player != nil {
+				ctx.Player.OnHorse = true
+				if len(line.Params) > 0 {
+					if v, err := strconv.Atoi(line.Params[0]); err == nil {
+						ctx.Player.HorseType = byte(v)
+					}
+				}
+				if actor.OnHorseChanged != nil {
+					actor.OnHorseChanged(ctx.Player, true)
+				}
+			}
+
+		case "TAKEHORSE":
+			if ctx.Player != nil {
+				ctx.Player.OnHorse = false
+				ctx.Player.HorseType = 0
+				if actor.OnHorseChanged != nil {
+					actor.OnHorseChanged(ctx.Player, false)
+				}
+			}
+
+		case "MARRY":
+			if ctx.Player != nil && len(line.Params) > 0 {
+				if partner := actor.FindPlayerByName(line.Params[0]); partner != nil && ctx.Player.Marry(partner) {
+					ctx.System(ctx.Player.Name + " 与 " + partner.Name + " 结为夫妻")
+				}
+			}
+
+		case "DIVORCE":
+			if ctx.Player != nil && ctx.Player.Divorce() {
+				ctx.System("婚姻关系已解除")
+			}
+
+		case "GIVEHERO":
+			if ctx.Player != nil && ctx.Player.MyHero == nil {
+				job := actor.JobWarr
+				if len(line.Params) > 0 {
+					if v, err := strconv.Atoi(line.Params[0]); err == nil {
+						job = actor.Job(v)
+					}
+				}
+				gender := actor.GenderMan
+				if len(line.Params) > 1 {
+					if v, err := strconv.Atoi(line.Params[1]); err == nil {
+						gender = actor.Gender(v)
+					}
+				}
+				hero := actor.NewHero(ctx.Player, ctx.Player.Name+"的英雄", job, gender)
+				hero.MapName = ctx.Player.MapName
+				hero.X = ctx.Player.X
+				hero.Y = ctx.Player.Y
+				ctx.Player.MyHero = hero
+				if actor.OnHeroCreated != nil {
+					actor.OnHeroCreated(ctx.Player, hero)
+				}
+			}
+
+		case "CLEARHERO":
+			if ctx.Player != nil {
+				ctx.Player.MyHero = nil
+			}
+
+		case "CLEARSKILL":
+			if ctx.Player != nil && len(line.Params) > 0 {
+				name := line.Params[0]
+				kept := ctx.Player.MagicList[:0]
+				for _, m := range ctx.Player.MagicList {
+					if m == nil {
+						continue
+					}
+					magic := skill.DefaultMagicManager.GetMagic(m.MagIdx)
+					if magic != nil && strings.EqualFold(magic.MagicName, name) {
+						continue
+					}
+					kept = append(kept, m)
+				}
+				ctx.Player.MagicList = kept
+			}
+
+		case "CLEARPET":
+			se.doClearPet(ctx)
+
+		case "RECALLGROUP":
+			se.doRecallGroup(ctx)
+
+		case "FORMATMSG":
+			if len(line.Params) > 0 {
+				ctx.Say(line.Params[0])
+			}
+
+		case "SETSTATUS":
+			se.doSetStatus(line.Params, ctx)
+
+		case "CLEARSTATUS":
+			if ctx.Player != nil && len(line.Params) > 0 {
+				if idx, err := strconv.Atoi(line.Params[0]); err == nil {
+					ctx.Player.ClearStatus(actor.StatusType(idx))
+				}
+			}
+
+		case "TIMEOPEN":
+			if ctx.Player != nil {
+				ctx.Player.RobotEnabled = true
+			}
+
+		case "TIMECLOSE":
+			if ctx.Player != nil {
+				ctx.Player.RobotEnabled = false
+			}
+
+		case "ACT":
+			// 动作块标记，无需处理
+
+		case "CHANGEMODE":
+			se.doChangeMode(line.Params, ctx)
+
+		case "SAVEGOLD":
+			se.doSaveGold(line.Params, ctx)
+
+		case "GETGOLD":
+			se.doGetGold(line.Params, ctx)
+
+		case "VIEWGOLD":
+			se.doViewGold(ctx)
+		}
+
+		se.CurLine = next
+		if labelStarts[next] && next != start {
+			return nil
+		}
+	}
+
+	return nil
+}
+
+// ExternalScriptLoader 由服务端注入，用于 CALL/PERFORM 加载外部脚本。
+var ExternalScriptLoader func(name string) (*Script, error)
+
+const maxScriptCallDepth = 16
+
+// callExternal 执行 CALL <文件名> <标签> 形式的外部脚本调用。
+func (se *ScriptEngine) callExternal(params []string, ctx *Context) bool {
+	if len(params) < 2 || ExternalScriptLoader == nil || se.callDepth >= maxScriptCallDepth {
+		return false
+	}
+
+	script, err := ExternalScriptLoader(params[0])
+	if err != nil || script == nil {
+		return false
+	}
+
+	label := normalizeLabel(params[1])
+	start := 0
+	if idx, ok := script.labelLine(label); ok {
+		start = idx
+	}
+
+	se.callDepth++
+	savedScript := se.CurScript
+	savedLine := se.CurLine
+	_ = se.runWithContext(script, ctx, start)
+	se.CurScript = savedScript
+	se.CurLine = savedLine
+	se.callDepth--
+
+	return true
+}
+
+// skipBlock 返回当前 IF/ELSE 块之后的位置。
+func skipBlock(lines []ScriptLine, from int) int {
+	depth := 0
+	for i := from; i < len(lines); i++ {
+		switch lines[i].Command {
+		case "IF":
+			depth++
+		case "ENDIF":
+			depth--
+			if depth <= 0 {
+				return i + 1
+			}
+		case "ELSE":
+			if depth == 1 {
+				return i + 1
+			}
+		case "ELSEACT":
+			if depth == 1 {
+				return i + 1
+			}
+		}
+	}
+	return len(lines)
+}
+
+func (se *ScriptEngine) checkConditionsFor(conditions []Condition, ctx *Context) bool {
+	for _, cond := range conditions {
+		result := se.evalCondition(cond, ctx)
+		if cond.Negated {
+			result = !result
+		}
+		if !result {
+			return false
+		}
+	}
+	return true
+}
+
+func (se *ScriptEngine) evalCondition(cond Condition, ctx *Context) bool {
+	player := ctx.Player
+
+	switch cond.Type {
+	case "CHECKLEVELEX", "CHECKLEVEL":
+		if player == nil || len(cond.Params) < 2 {
+			return false
+		}
+		return compareValue(int64(player.Level), cond.Params)
+
+	case "CHECKGOLD":
+		if player == nil || len(cond.Params) < 2 {
+			return false
+		}
+		return compareValue(int64(player.Gold), cond.Params)
+
+	case "CHECKBANK", "CHECKBANKGOLD", "CHECKSTORAGEGOLD":
+		if player == nil || len(cond.Params) < 2 {
+			return false
+		}
+		bank := int64(0)
+		if storage := actor.DefaultStorageManager.GetStorage(player.ID); storage != nil {
+			bank = int64(storage.GetGold())
+		}
+		return compareValue(bank, cond.Params)
+
+	case "CHECKITEM":
+		if player == nil || len(cond.Params) < 1 {
+			return false
+		}
+		name := cond.Params[0]
+		count := 1
+		if len(cond.Params) > 1 {
+			if v, err := strconv.Atoi(cond.Params[1]); err == nil {
+				count = v
+			}
+		}
+		return countItems(player, name) >= count
+
+	case "CHECKGENDER":
+		if player == nil || len(cond.Params) < 1 {
+			return false
+		}
+		want := strings.ToLower(cond.Params[0])
+		if want == "male" || want == "man" || want == "0" {
+			return player.Gender == actor.GenderMan
+		}
+		return player.Gender == actor.GenderWoman
+
+	case "CHECKJOB":
+		if player == nil || len(cond.Params) < 1 {
+			return false
+		}
+		return jobMatches(player, cond.Params[0])
+
+	case "CHECKPKPOINT":
+		if player == nil || len(cond.Params) < 2 {
+			return false
+		}
+		return compareValue(int64(player.PKPoint), cond.Params)
+
+	case "CHECKINMAP":
+		if player == nil || len(cond.Params) < 1 {
+			return false
+		}
+		return strings.EqualFold(player.MapName, cond.Params[0])
+
+	case "CHECKRANGE":
+		if player == nil || len(cond.Params) < 3 {
+			return false
+		}
+		x, errX := strconv.Atoi(cond.Params[0])
+		y, errY := strconv.Atoi(cond.Params[1])
+		r, errR := strconv.Atoi(cond.Params[2])
+		if errX != nil || errY != nil || errR != nil {
+			return false
+		}
+		return absInt(player.X-x) <= r && absInt(player.Y-y) <= r
+
+	case "CHECKDEAD":
+		if player == nil {
+			return false
+		}
+		return !player.Alive
+
+	case "CHECKSKILL":
+		if player == nil || len(cond.Params) < 1 {
+			return false
+		}
+		return hasMagic(player, cond.Params[0])
+
+	case "CHECKONLINE":
+		if len(cond.Params) < 1 {
+			return false
+		}
+		return actor.FindPlayerByName(cond.Params[0]) != nil
+
+	case "CHECKQUEST":
+		if player == nil || len(cond.Params) < 2 {
+			return false
+		}
+		idx, err := strconv.Atoi(cond.Params[0])
+		if err != nil || idx < 0 || idx >= len(player.QuestFlag) {
+			return false
+		}
+		return player.QuestFlag[idx] != 0
+
+	case "CHECKRIDING":
+		if player == nil {
+			return false
+		}
+		return player.OnHorse
+
+	case "CHECKSTORE":
+		if player == nil {
+			return false
+		}
+		return player.Store
+
+	case "CHECKHERO":
+		if player == nil {
+			return false
+		}
+		return player.MyHero != nil
+
+	case "CHECKGROUP":
+		if player == nil {
+			return false
+		}
+		return player.GroupID != 0
+
+	case "CMPVAR":
+		return compareCtxVariable(cond.Params, ctx)
+
+	case "CHECKGUILDMEMBER":
+		if player == nil {
+			return false
+		}
+		return player.GuildID != 0
+
+	case "CHECKCASTLE":
+		if player == nil {
+			return false
+		}
+		return player.GuildID != 0
+
+	case "RANDOM":
+		if len(cond.Params) < 1 {
+			return false
+		}
+		n, err := strconv.Atoi(cond.Params[0])
+		if err != nil || n <= 0 {
+			return false
+		}
+		return randInt(n) == 0
+	}
+
+	return false
+}
+
+func compareValue(actual int64, params []string) bool {
+	op := params[0]
+	want, err := strconv.ParseInt(params[1], 10, 64)
+	if err != nil {
+		return false
+	}
+
+	switch op {
+	case ">", "LARGE":
+		return actual > want
+	case ">=", "LARGEEQUAL":
+		return actual >= want
+	case "<", "SMALL":
+		return actual < want
+	case "<=", "SMALLEQUAL":
+		return actual <= want
+	case "=", "==", "EQUAL":
+		return actual == want
+	case "<>", "!=", "NOTEQUAL":
+		return actual != want
+	}
+	return false
+}
+
+func compareCtxVariable(params []string, ctx *Context) bool {
+	if len(params) < 3 || ctx == nil {
+		return false
+	}
+
+	name := params[0]
+	actual, err := strconv.ParseInt(ctx.Variables[name], 10, 64)
+	if err != nil {
+		actual = 0
+	}
+	return compareValue(actual, params[1:])
+}
+
+func countItems(player *actor.Player, name string) int {
+	count := 0
+	for _, it := range player.BagItems {
+		if it == nil {
+			continue
+		}
+		attr := item.GetItemByIndex(int(it.Index))
+		if attr != nil && strings.EqualFold(attr.Name, name) {
+			count++
+		}
+	}
+	return count
+}
+
+func hasMagic(player *actor.Player, name string) bool {
+	for _, m := range player.MagicList {
+		if m == nil {
+			continue
+		}
+
+		if magic := skill.DefaultMagicManager.GetMagic(m.MagIdx); magic != nil &&
+			strings.EqualFold(magic.MagicName, name) {
+			return true
+		}
+	}
+	return false
+}
+
+func randInt(n int) int {
+	if n <= 0 {
+		return 0
+	}
+	return rand.Intn(n)
+}
+
+func jobMatches(player *actor.Player, want string) bool {
+	switch strings.ToLower(want) {
+	case "war", "warrior", "0":
+		return player.Job == actor.JobWarr
+	case "wiz", "wizard", "1":
+		return player.Job == actor.JobWizard
+	case "tao", "taos", "2":
+		return player.Job == actor.JobTaos
+	case "rogue", "3":
+		return player.Job == actor.JobRogue
+	}
+	return false
+}
+
+func absInt(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+func (se *ScriptEngine) doGive(params []string, ctx *Context) {
+	if ctx == nil || ctx.Player == nil || len(params) < 1 {
+		return
+	}
+
+	player := ctx.Player
+
+	if strings.EqualFold(params[0], "GOLD") {
+		amount := 0
+		if len(params) > 1 {
+			amount, _ = strconv.Atoi(params[1])
+		}
+		if amount > 0 {
+			player.Gold += int32(amount)
+		}
+		return
+	}
+
+	count := 1
+	if len(params) > 1 {
+		if v, err := strconv.Atoi(params[1]); err == nil && v > 0 {
+			count = v
+		}
+	}
+
+	for i := 0; i < count; i++ {
+		attr := item.FindItem(params[0])
+		if attr == nil {
+			continue
+		}
+		userItem := item.NewUserItem(attr.Index)
+		if userItem == nil {
+			continue
+		}
+		userItem.MakeIndex = nextMakeIndex()
+		player.AddItem(actor.ToActorItem(userItem))
+	}
+}
+
+func (se *ScriptEngine) doTake(params []string, ctx *Context) {
+	if ctx == nil || ctx.Player == nil || len(params) < 1 {
+		return
+	}
+
+	player := ctx.Player
+
+	if strings.EqualFold(params[0], "GOLD") {
+		amount := int32(0)
+		if len(params) > 1 {
+			if v, err := strconv.Atoi(params[1]); err == nil {
+				amount = int32(v)
+			}
+		}
+		if amount > 0 && player.Gold >= amount {
+			player.Gold -= amount
+		}
+		return
+	}
+
+	count := 1
+	if len(params) > 1 {
+		if v, err := strconv.Atoi(params[1]); err == nil && v > 0 {
+			count = v
+		}
+	}
+
+	for i := 0; i < count; i++ {
+		removed := false
+		for idx, it := range player.BagItems {
+			if it == nil {
+				continue
+			}
+			attr := item.GetItemByIndex(int(it.Index))
+			if attr == nil || !strings.EqualFold(attr.Name, params[0]) {
+				continue
+			}
+			player.BagItems = append(player.BagItems[:idx], player.BagItems[idx+1:]...)
+			removed = true
+			break
+		}
+		if !removed {
+			return
+		}
+	}
+}
+
+func (se *ScriptEngine) doMake(params []string, ctx *Context) {
+	if ctx == nil || ctx.Player == nil || len(params) < 1 {
+		return
+	}
+
+	attr := item.FindItem(params[0])
+	if attr == nil {
+		return
+	}
+
+	count := 1
+	if len(params) > 1 {
+		if v, err := strconv.Atoi(params[1]); err == nil && v > 0 {
+			count = v
+		}
+	}
+
+	for i := 0; i < count; i++ {
+		userItem := item.NewUserItem(attr.Index)
+		if userItem == nil {
+			continue
+		}
+		userItem.MakeIndex = nextMakeIndex()
+		ctx.Player.AddItem(actor.ToActorItem(userItem))
+	}
+}
+
+func (se *ScriptEngine) doMapMoveCtx(params []string, ctx *Context) {
+	if ctx == nil || ctx.Player == nil || len(params) < 3 {
+		return
+	}
+
+	x, errX := strconv.Atoi(params[1])
+	y, errY := strconv.Atoi(params[2])
+	if errX != nil || errY != nil {
+		return
+	}
+
+	if actor.OnMapMove != nil {
+		actor.OnMapMove(ctx.Player, params[0], x, y)
+		return
+	}
+
+	ctx.Player.MapName = params[0]
+	ctx.Player.X = x
+	ctx.Player.Y = y
+}
+
+func (se *ScriptEngine) doSetVar(params []string, ctx *Context) {
+	if ctx == nil || len(params) < 2 {
+		return
+	}
+	ctx.Variables[params[0]] = params[1]
+}
+
+func (se *ScriptEngine) doUpgrade(params []string, ctx *Context) {
+	if ctx == nil || ctx.Player == nil || len(params) < 1 {
+		return
+	}
+
+	name := params[0]
+	value := int32(1)
+	if len(params) > 1 {
+		if v, err := strconv.Atoi(params[1]); err == nil {
+			value = int32(v)
+		}
+	}
+
+	for _, it := range ctx.Player.BagItems {
+		if it == nil {
+			continue
+		}
+		attr := item.GetItemByIndex(int(it.Index))
+		if attr == nil || !strings.EqualFold(attr.Name, name) {
+			continue
+		}
+		userItem := actor.ToUserItem(it)
+		std := item.MakeStdItem(attr, nil)
+		std.AC += value
+		std.DC += value
+		std.MC += value
+		std.SC += value
+		item.UpgradeItemValue(userItem, &std, item.UpgradeAdd)
+		*it = *actor.ToActorItem(userItem)
+		return
+	}
+}
+
+func (se *ScriptEngine) doRepair(params []string, ctx *Context) {
+	if ctx == nil || ctx.Player == nil || len(params) < 1 {
+		return
+	}
+
+	for _, it := range ctx.Player.BagItems {
+		if it == nil {
+			continue
+		}
+		attr := item.GetItemByIndex(int(it.Index))
+		if attr == nil || !strings.EqualFold(attr.Name, params[0]) {
+			continue
+		}
+		it.Dura = it.DuraMax
+		return
+	}
+}
+
+func (se *ScriptEngine) doDestroy(params []string, ctx *Context) {
+	if ctx == nil || ctx.Player == nil || len(params) < 1 {
+		return
+	}
+
+	for idx, it := range ctx.Player.BagItems {
+		if it == nil {
+			continue
+		}
+		attr := item.GetItemByIndex(int(it.Index))
+		if attr == nil || !strings.EqualFold(attr.Name, params[0]) {
+			continue
+		}
+		ctx.Player.BagItems = append(ctx.Player.BagItems[:idx], ctx.Player.BagItems[idx+1:]...)
+		return
+	}
+}
+
+// doClearPet 实现 CLEARPET：解除玩家全部宠物。
+func (se *ScriptEngine) doClearPet(ctx *Context) {
+	if ctx == nil || ctx.Player == nil {
+		return
+	}
+
+	for _, p := range pet.DefaultPetManager.GetOwnerPets(ctx.Player.ID) {
+		if p == nil {
+			continue
+		}
+		p.State = pet.PetStateRest
+		p.OwnerID = 0
+	}
+}
+
+// doRecallGroup 实现 RECALLGROUP：把队伍成员传送到队长身边。
+func (se *ScriptEngine) doRecallGroup(ctx *Context) {
+	if ctx == nil || ctx.Player == nil {
+		return
+	}
+
+	group := actor.GetGroupManager().GetPlayerGroup(ctx.Player)
+	if group == nil {
+		return
+	}
+
+	for _, member := range group.GetMembers() {
+		if member == nil || member == ctx.Player || !member.Alive {
+			continue
+		}
+		member.MapName = ctx.Player.MapName
+		member.X = ctx.Player.X
+		member.Y = ctx.Player.Y
+	}
+}
+
+// doSendMsg 实现 SENDMSG <类型> <文本>，类型与 ObjNpc.pas 的 ActionOfLineMsg 一致。
+func (se *ScriptEngine) doSendMsg(params []string, ctx *Context) {
+	if ctx == nil || len(params) == 0 {
+		return
+	}
+
+	msgType := 4
+	text := strings.Join(params, " ")
+	if _, err := strconv.Atoi(params[0]); err == nil && len(params) > 1 {
+		msgType = atoiDefault(params[0], 4)
+		text = strings.Join(params[1:], " ")
+	}
+
+	text = substituteVariables(text, ctx)
+	playerName := ""
+	if ctx.Player != nil {
+		playerName = ctx.Player.Name
+	}
+
+	switch msgType {
+	case 0:
+		if ctx.Broadcast != nil {
+			ctx.Broadcast(text)
+		} else {
+			ctx.System(text)
+		}
+	case 1:
+		if ctx.Broadcast != nil {
+			ctx.Broadcast("(*) " + text)
+		} else {
+			ctx.System("(*) " + text)
+		}
+	case 2:
+		if ctx.Broadcast != nil {
+			ctx.Broadcast("[" + ctx.NPCName + "]" + text)
+		} else {
+			ctx.System("[" + ctx.NPCName + "]" + text)
+		}
+	case 3:
+		if ctx.Broadcast != nil {
+			ctx.Broadcast("[" + playerName + "]" + text)
+		} else {
+			ctx.System("[" + playerName + "]" + text)
+		}
+	case 5, 6, 7:
+		ctx.SystemWithColor(text, scriptColor(msgType))
+	case 8:
+		if ctx.GuildMessage != nil && ctx.Player != nil {
+			ctx.GuildMessage(ctx.Player, text)
+		} else {
+			ctx.System(text)
+		}
+	default:
+		ctx.Say(text)
+	}
+}
+
+func atoiDefault(s string, def int) int {
+	n, err := strconv.Atoi(strings.TrimSpace(s))
+	if err != nil {
+		return def
+	}
+	return n
+}
+
+// 客户端系统消息前景色（与 SENDMSG 5/6/7 对应）。
+const (
+	ColorRed   byte = 1
+	ColorGreen byte = 2
+	ColorBlue  byte = 3
+)
+
+func scriptColor(msgType int) byte {
+	switch msgType {
+	case 5:
+		return ColorRed
+	case 6:
+		return ColorGreen
+	case 7:
+		return ColorBlue
+	}
+	return 0
+}
+
+// substituteVariables 替换 %s/%x/%y/%m/%d 占位符。
+func substituteVariables(text string, ctx *Context) string {
+	if ctx == nil {
+		return text
+	}
+
+	playerName := ""
+	x, y := 0, 0
+	mapName := ""
+	if ctx.Player != nil {
+		playerName = ctx.Player.Name
+		x, y = ctx.Player.X, ctx.Player.Y
+		mapName = ctx.Player.MapName
+	}
+
+	replacer := strings.NewReplacer(
+		"%s", playerName,
+		"%x", strconv.Itoa(x),
+		"%y", strconv.Itoa(y),
+		"%m", mapName,
+		"%d", ctx.NPCName,
+	)
+	return replacer.Replace(text)
+}
+
+// doSaveGold 实现 SAVEGOLD <数量>：把金币存入仓库。
+func (se *ScriptEngine) doSaveGold(params []string, ctx *Context) {
+	if ctx == nil || ctx.Player == nil || len(params) < 1 {
+		return
+	}
+
+	amount, err := strconv.Atoi(params[0])
+	if err != nil || amount <= 0 || int32(amount) > ctx.Player.Gold {
+		return
+	}
+
+	storage := actor.DefaultStorageManager.CreateStorage(ctx.Player.ID)
+	if storage == nil {
+		return
+	}
+
+	ctx.Player.Gold -= int32(amount)
+	storage.AddGold(int32(amount))
+}
+
+// doGetGold 实现 GETGOLD <数量>：从仓库取出金币。
+func (se *ScriptEngine) doGetGold(params []string, ctx *Context) {
+	if ctx == nil || ctx.Player == nil || len(params) < 1 {
+		return
+	}
+
+	amount, err := strconv.Atoi(params[0])
+	if err != nil || amount <= 0 {
+		return
+	}
+
+	storage := actor.DefaultStorageManager.GetStorage(ctx.Player.ID)
+	if storage == nil || !storage.RemoveGold(int32(amount)) {
+		return
+	}
+
+	ctx.Player.Gold += int32(amount)
+}
+
+// doViewGold 实现 VIEWGOLD：显示仓库金币。
+func (se *ScriptEngine) doViewGold(ctx *Context) {
+	if ctx == nil || ctx.Player == nil {
+		return
+	}
+
+	gold := int32(0)
+	if storage := actor.DefaultStorageManager.GetStorage(ctx.Player.ID); storage != nil {
+		gold = storage.GetGold()
+	}
+
+	ctx.Say(fmt.Sprintf("仓库金币: %d", gold))
+}
+
+// doChangeMode 实现 CHANGEMODE <模式> <0|1>：1 管理员、2 超人、3 观察者。
+func (se *ScriptEngine) doChangeMode(params []string, ctx *Context) {
+	if ctx == nil || ctx.Player == nil || len(params) < 2 {
+		return
+	}
+
+	mode := atoiDefault(params[0], 0)
+	open := atoiDefault(params[1], -1) == 1
+
+	player := ctx.Player
+
+	switch mode {
+	case 1:
+		player.AdminMode = open
+		if open {
+			ctx.System("已开启管理员模式")
+		} else {
+			ctx.System("已关闭管理员模式")
+		}
+	case 2:
+		player.SuperMan = open
+		if open {
+			ctx.System("已开启超人模式")
+		} else {
+			ctx.System("已关闭超人模式")
+		}
+	case 3:
+		player.Observer = open
+		if open {
+			ctx.System("已开启观察者模式")
+		} else {
+			ctx.System("已关闭观察者模式")
+		}
+	}
+}
+
+// doSetStatus 实现 SETSTATUS <状态编号> <强度> <秒数>。
+func (se *ScriptEngine) doSetStatus(params []string, ctx *Context) {
+	if ctx == nil || ctx.Player == nil || len(params) < 3 {
+		return
+	}
+
+	status, errStatus := strconv.Atoi(params[0])
+	value, errValue := strconv.Atoi(params[1])
+	seconds, errTime := strconv.Atoi(params[2])
+	if errStatus != nil || errValue != nil || errTime != nil {
+		return
+	}
+
+	ctx.Player.MakeStatus(actor.StatusType(status), uint16(value), seconds)
+}
+
+var makeIndexSeed int32 = 100000
+
+func nextMakeIndex() int32 {
+	makeIndexSeed++
+	return makeIndexSeed
+}
