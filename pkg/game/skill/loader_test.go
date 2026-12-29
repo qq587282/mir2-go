@@ -11,6 +11,33 @@ const magicSample = `MagicID,Name,EffectType,Spell,Power,MaxPower,Job,DelayTime,
 2,测试治疗,NONE,20,30,50,2,600,恢复生命
 `
 
+func TestLoadMagicsFromTextTabSeparated(t *testing.T) {
+	mm := NewMagicManager()
+	mm.LoadDefaultMagics()
+	prev := mm.GetAllMagics()
+	t.Cleanup(func() { mm.ReplaceAll(prev) })
+
+	sample := "MagicID\tName\tEffectType\tSpell\tPower\tMaxPower\tJob\tDelayTime\tDescription\n" +
+		"7\t制表火球\tFIRE\t15\t20\t40\t1\t500\t制表符分隔\n"
+
+	path := filepath.Join(t.TempDir(), "Magic.txt")
+	if err := os.WriteFile(path, []byte(sample), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	if err := mm.LoadMagicsFromText(path); err != nil {
+		t.Fatalf("load: %v", err)
+	}
+
+	magic := mm.FindByName("制表火球")
+	if magic == nil {
+		t.Fatal("tab separated magic not found")
+	}
+	if magic.MagicID != 7 || magic.Spell != 15 {
+		t.Fatalf("unexpected magic: %+v", magic)
+	}
+}
+
 func TestLoadMagicsFromText(t *testing.T) {
 	mm := NewMagicManager()
 	mm.LoadDefaultMagics()

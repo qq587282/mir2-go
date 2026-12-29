@@ -11,6 +11,31 @@ const stdItemSample = `Name,StdMode,Shape,Weight,Looks,DuraMax,AC,MAC,DC,MC,SC,C
 测试药,2,1,1,23000,1,0,0,0,0,0,0,0,0,50,Potion,0,测试用药水
 `
 
+func TestLoadStdItemsFromTextTabSeparated(t *testing.T) {
+	prev := append([]ItemAttr(nil), StdItemList...)
+	t.Cleanup(func() { replaceStdItems(prev) })
+
+	sample := "Name\tStdMode\tShape\tWeight\tLooks\tDuraMax\tAC\tMAC\tDC\tMC\tSC\tCC\tNeed\tNeedLevel\tPrice\tItemType\tAniCount\tDesc\n" +
+		"制表剑\t5\t1\t10\t13000\t40\t0\t0\t7\t0\t0\t0\t0\t20\t9000\tWeapon\t0\t制表符分隔\n"
+
+	path := filepath.Join(t.TempDir(), "StdItem.txt")
+	if err := os.WriteFile(path, []byte(sample), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	if err := LoadStdItemsFromText(path); err != nil {
+		t.Fatalf("load: %v", err)
+	}
+
+	weapon := FindItem("制表剑")
+	if weapon == nil {
+		t.Fatal("tab separated weapon not found")
+	}
+	if weapon.StdMode != 5 || weapon.DC != 7 || weapon.Price != 9000 {
+		t.Fatalf("unexpected weapon: %+v", weapon)
+	}
+}
+
 func TestLoadStdItemsFromText(t *testing.T) {
 	prev := append([]ItemAttr(nil), StdItemList...)
 	t.Cleanup(func() { replaceStdItems(prev) })

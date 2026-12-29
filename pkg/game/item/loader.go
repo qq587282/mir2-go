@@ -1,6 +1,7 @@
 package item
 
 import (
+	"bytes"
 	"encoding/csv"
 	"fmt"
 	"io"
@@ -9,6 +10,20 @@ import (
 	"strings"
 )
 
+// detectDelimiter 自动识别表头分隔符（逗号或制表符）。
+func detectDelimiter(data []byte) rune {
+	for _, line := range strings.SplitN(string(data), "\n", 2) {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		if strings.Count(line, "\t") > strings.Count(line, ",") {
+			return '\t'
+		}
+		return ','
+	}
+	return ','
+}
+
 // LoadStdItemsFromText 从文本表加载物品定义，文件格式为带表头的 CSV：
 //
 //	Name,StdMode,Shape,Weight,Looks,DuraMax,AC,MAC,DC,MC,SC,CC,Need,NeedLevel,Price,ItemType,AniCount,Desc
@@ -16,15 +31,15 @@ import (
 // 空行与 # 注释行会被忽略；ItemType 可填数字或 Weapon/Armor/Helmet/Necklace/Ring/
 // Bracelet/Belt/Potion/Scroll/Consumable。
 func LoadStdItemsFromText(path string) error {
-	f, err := os.Open(path)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("std item: open: %w", err)
 	}
-	defer f.Close()
 
-	reader := csv.NewReader(f)
+	reader := csv.NewReader(bytes.NewReader(data))
 	reader.FieldsPerRecord = -1
 	reader.TrimLeadingSpace = true
+	reader.Comma = detectDelimiter(data)
 
 	loaded, err := parseStdItems(reader)
 	if err != nil {

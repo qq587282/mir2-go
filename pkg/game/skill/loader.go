@@ -1,6 +1,7 @@
 package skill
 
 import (
+	"bytes"
 	"encoding/csv"
 	"fmt"
 	"io"
@@ -9,21 +10,35 @@ import (
 	"strings"
 )
 
+// detectDelimiter 自动识别表头分隔符（逗号或制表符）。
+func detectDelimiter(data []byte) rune {
+	for _, line := range strings.SplitN(string(data), "\n", 2) {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		if strings.Count(line, "\t") > strings.Count(line, ",") {
+			return '\t'
+		}
+		return ','
+	}
+	return ','
+}
+
 // LoadMagicsFromText 从文本表加载魔法定义，文件格式为带表头的 CSV：
 //
 //	MagicID,Name,EffectType,Spell,Power,MaxPower,Job,DelayTime,Description
 //
 // EffectType 可填数字或 NONE/FIRE/ICE/LIGHTNING/WIND。
 func (mm *MagicManager) LoadMagicsFromText(path string) error {
-	f, err := os.Open(path)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("magic: open: %w", err)
 	}
-	defer f.Close()
 
-	reader := csv.NewReader(f)
+	reader := csv.NewReader(bytes.NewReader(data))
 	reader.FieldsPerRecord = -1
 	reader.TrimLeadingSpace = true
+	reader.Comma = detectDelimiter(data)
 
 	var (
 		list   []*TMagic
