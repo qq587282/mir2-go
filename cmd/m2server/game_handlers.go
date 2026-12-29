@@ -31,7 +31,14 @@ func loadMonsterTemplates() {
 		logger.Info("No Monster.txt, using built-in monster table", zap.Error(err))
 		return
 	}
-	logger.Info("Monster templates loaded", zap.Int("count", len(actor.DefaultMonsterTemplateDB.GetAll())))
+	count := len(actor.DefaultMonsterTemplateDB.GetAll())
+	drops, err := actor.DefaultMonsterTemplateDB.LoadMonItemsFromDir("envir/MonItems")
+	if err != nil {
+		logger.Info("No MonItems directory, monster drops disabled", zap.Error(err))
+	} else {
+		logger.Info("Monster drop tables loaded", zap.Int("count", drops))
+	}
+	logger.Info("Monster templates loaded", zap.Int("count", count))
 }
 
 func loadMonsterGen() {

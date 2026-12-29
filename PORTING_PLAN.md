@@ -766,6 +766,7 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
 - 怪物：`Monster` 表 → `envir/Monster.txt`（336 种）
 - 刷新点：`Envir\MonGen.txt`（4495 个）
 - 地图标记：`Envir\MapInfo.txt`（423 张）
+- 怪物掉落：`Envir\MonItems\*.txt`（272 个文件、7367 条，`数量/概率 物品名 [数量]` 格式，gold 单独处理）
 - 其他：`ItemBox/UnbindList/GroupItems/Robot/StartPoint/GuardList/MonSayMsg/MapQuest/MapMagicEvent/Merchant/Npcs/MiniMap`
 
 代码改动：

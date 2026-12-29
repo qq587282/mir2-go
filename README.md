@@ -1216,6 +1216,7 @@ Decoded (31 bytes): ...
 | 怪物 | `Database.mdb` → `Monster` 表 | 336 种 |
 | 刷新点 | `Envir\MonGen.txt` | 4495 个 |
 | 地图标记 | `Envir\MapInfo.txt` | 423 张地图 |
+| 怪物掉落 | `Envir\MonItems\*.txt` | 272 个文件、7367 条掉落 |
 | 其他配置 | `ItemBox/UnbindList/GroupItems/Robot/StartPoint/GuardList/MonSayMsg/MapQuest/MapMagicEvent/Merchant/Npcs/MiniMap` | 已复制到 `envir/` |
 
 - 地图格式：52 字节 `TMapHeader` + 每格 12 字节 `TMapUnitInfo`（先 X 后 Y），与源码 `Envir.pas` 一致

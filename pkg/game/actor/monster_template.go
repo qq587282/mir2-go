@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -159,6 +160,95 @@ func (db *MonsterTemplateDB) LoadFromFile(path string) error {
 	db.Mutex.Lock()
 	db.Templates = templates
 	db.Mutex.Unlock()
+	return nil
+}
+
+// LoadMonItemsFromDir 从 MonItems 目录加载每个怪物的掉落表（对应源码 LocalDB.LoadMonitems）。
+func (db *MonsterTemplateDB) LoadMonItemsFromDir(dir string) (int, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0, err
+	}
+
+	db.Mutex.Lock()
+	defer db.Mutex.Unlock()
+
+	loaded := 0
+	for _, entry := range entries {
+		if entry.IsDir() || strings.ToLower(filepath.Ext(entry.Name())) != ".txt" {
+			continue
+		}
+
+		monName := strings.TrimSuffix(entry.Name(), filepath.Ext(entry.Name()))
+		tpl := db.getLocked(monName)
+		if tpl == nil {
+			continue
+		}
+
+		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			continue
+		}
+
+		for _, line := range strings.Split(string(data), "\n") {
+			line = strings.TrimSpace(strings.TrimSuffix(line, "\r"))
+			if line == "" || strings.HasPrefix(line, ";") {
+				continue
+			}
+
+			fields := strings.Fields(line)
+			if len(fields) < 2 {
+				continue
+			}
+
+			cr := strings.SplitN(fields[0], "/", 2)
+			if len(cr) != 2 {
+				continue
+			}
+			count, errCount := strconv.Atoi(cr[0])
+			rate, errRate := strconv.Atoi(cr[1])
+			if errCount != nil || errRate != nil || count <= 0 || rate <= 0 {
+				continue
+			}
+
+			itemName := strings.Trim(fields[1], "\"")
+			if itemName == "" || strings.EqualFold(itemName, "gold") {
+				continue
+			}
+
+			dropRate := count * 10000 / rate
+			if dropRate > 10000 {
+				dropRate = 10000
+			}
+
+			qty := 1
+			if len(fields) > 2 {
+				if v, err := strconv.Atoi(fields[2]); err == nil && v > 0 {
+					qty = v
+				}
+			}
+
+			tpl.DropItems = append(tpl.DropItems, &DropItem{
+				ItemName:  itemName,
+				DropRate:  dropRate,
+				DropCount: qty,
+			})
+			loaded++
+		}
+	}
+
+	return loaded, nil
+}
+
+func (db *MonsterTemplateDB) getLocked(name string) *MonsterTemplate {
+	if tpl, ok := db.Templates[name]; ok {
+		return tpl
+	}
+	for key, tpl := range db.Templates {
+		if strings.EqualFold(key, name) {
+			return tpl
+		}
+	}
 	return nil
 }
 

@@ -51,6 +51,52 @@ func TestMonsterTemplateLoadFromFile(t *testing.T) {
 	}
 }
 
+func TestMonsterTemplateLoadMonItems(t *testing.T) {
+	dir := t.TempDir()
+	monFile := filepath.Join(dir, "Monster.txt")
+	if err := os.WriteFile(monFile, []byte("Name,Race,Appr,Lvl,HP,MP,Exp\n测试掉落怪,3,100,1,100,0,10\n"), 0o644); err != nil {
+		t.Fatalf("write monster: %v", err)
+	}
+
+	dropDir := filepath.Join(dir, "MonItems")
+	if err := os.Mkdir(dropDir, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dropDir, "测试掉落怪.txt"), []byte("1/2 测试剑 5\n1/100 测试药\n1/1 gold 1000\n"), 0o644); err != nil {
+		t.Fatalf("write drops: %v", err)
+	}
+
+	db := DefaultMonsterTemplateDB
+	prev := db.Templates
+	t.Cleanup(func() {
+		db.Mutex.Lock()
+		db.Templates = prev
+		db.Mutex.Unlock()
+	})
+
+	if err := db.LoadFromFile(monFile); err != nil {
+		t.Fatalf("load monster: %v", err)
+	}
+	drops, err := db.LoadMonItemsFromDir(dropDir)
+	if err != nil {
+		t.Fatalf("load drops: %v", err)
+	}
+	if drops != 2 {
+		t.Fatalf("expected 2 drops (gold skipped), got %d", drops)
+	}
+
+	tpl := db.Get("测试掉落怪")
+	if tpl == nil || len(tpl.DropItems) != 2 {
+		t.Fatalf("unexpected drops: %+v", tpl)
+	}
+	if tpl.DropItems[0].ItemName != "测试剑" || tpl.DropItems[0].DropRate != 5000 || tpl.DropItems[0].DropCount != 5 {
+		t.Fatalf("unexpected drop: %+v", tpl.DropItems[0])
+	}
+	if tpl.DropItems[1].DropRate != 100 {
+		t.Fatalf("unexpected rate: %d", tpl.DropItems[1].DropRate)
+	}
+}
+
 func TestMonsterTemplateLoadMissingFile(t *testing.T) {
 	db := NewMonsterTemplateDB()
 	if err := db.LoadFromFile(filepath.Join(t.TempDir(), "missing.txt")); err == nil {
