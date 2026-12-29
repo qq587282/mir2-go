@@ -80,7 +80,8 @@ func main() {
 }
 
 type ClientSession struct {
-	m2Conn net.Conn
+	m2Conn  net.Conn
+	pending [][]byte
 }
 
 var (
@@ -136,9 +137,37 @@ func connectM2ForClient(sess *network.GateSession, cs *ClientSession) {
 			zap.Int32("session", sess.SessionID),
 		)
 
-		go sendGM_OPEN(sess, conn)
+		sendGM_OPEN(sess, conn)
+		flushPending(sess, cs, conn)
 		go forwardM2ToClient(sess, conn)
 		return
+	}
+}
+
+// flushPending 把 M2Server 连接建立前收到的客户端消息按序转发。
+func flushPending(sess *network.GateSession, cs *ClientSession, conn net.Conn) {
+	sessionsMutex.Lock()
+	pending := cs.pending
+	cs.pending = nil
+	sessionsMutex.Unlock()
+
+	for _, decoded := range pending {
+		msgHeader := protocol.TMsgHeader{
+			Code:          protocol.RUNGATECODE,
+			Socket:        int32(sess.SessionID),
+			GSocketIdx:    0,
+			Ident:         protocol.GM_DATA,
+			UserListIndex: 0,
+			Length:        int32(len(decoded)),
+		}
+		headerData := msgHeader.Pack()
+		packet := make([]byte, len(headerData)+len(decoded))
+		copy(packet, headerData)
+		copy(packet[len(headerData):], decoded)
+		if _, err := conn.Write(packet); err != nil {
+			return
+		}
+		fmt.Printf("!!! Session %d: flushed %d pending bytes to M2Server !!!\n", sess.SessionID, len(packet))
 	}
 }
 
@@ -281,10 +310,16 @@ func onRunMessage(sess *network.GateSession, data []byte) {
 			return
 		}
 
-		if cs.m2Conn == nil {
-			fmt.Printf("!!! Session %d: M2Server not connected, queuing message !!!\n", sess.SessionID)
+		sessionsMutex.Lock()
+		conn := cs.m2Conn
+		if conn == nil {
+			cs.pending = append(cs.pending, decoded)
+			pendingCount := len(cs.pending)
+			sessionsMutex.Unlock()
+			fmt.Printf("!!! Session %d: M2Server not connected, queuing message (%d) !!!\n", sess.SessionID, pendingCount)
 			return
 		}
+		sessionsMutex.Unlock()
 
 		msgHeader := protocol.TMsgHeader{
 			Code:          protocol.RUNGATECODE,
@@ -302,11 +337,12 @@ func onRunMessage(sess *network.GateSession, data []byte) {
 
 		fmt.Printf("!!! Sending to M2Server: len=%d, header=%x, data=%x !!!\n", len(packet), headerData, decoded)
 
-		_, err := cs.m2Conn.Write(packet)
-		if err != nil {
+		if _, err := conn.Write(packet); err != nil {
 			fmt.Printf("!!! Session %d: Failed to forward to M2Server: %v !!!\n", sess.SessionID, err)
-			cs.m2Conn.Close()
+			conn.Close()
+			sessionsMutex.Lock()
 			cs.m2Conn = nil
+			sessionsMutex.Unlock()
 			go connectM2ForClient(sess, cs)
 			return
 		}

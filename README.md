@@ -1185,6 +1185,25 @@ Decoded (31 bytes): ...
 - 脚本命令 `MARRY <角色名>` / `DIVORCE`，校验未婚、异性、同地图
 - 源码中该流程为 NPC 硬编码 + 面对面交互，现以脚本命令暴露同等能力
 
+## 官方客户端联调修正 (2026-12-29)
+
+按 `SelectClient.pas` / `ClMain.pas` 修正角色相关协议，官方客户端可直接登录：
+
+| 消息 | 官方客户端格式 | 修正前 |
+| --- | --- | --- |
+| `CM_QUERYCHR (100)` | body = `账号/认证码` | 忽略 body（可用） |
+| `CM_NEWCHR (101)` | body = `账号/角色名/发型/职业/性别` | 按 62 字节定长解析（错误） |
+| `CM_SELCHR (103)` | body = `账号/角色名` | 按 30 字节定长解析（错误） |
+| `CM_DELCHR (102)` | body = `角色名` | 按 30 字节定长解析（错误） |
+| `SM_QUERYCHR (520)` | `Recog`=角色数、`Tag`=1、body=`[*]名字/职业/发型/等级/性别/` | 长度被写进 body 前 2 字节（错误） |
+
+- 新增 `parseCharName` / `parseNewCharBody`，同时兼容旧的定长测试包
+- RunGate：客户端消息早于 M2Server 连接建立时不再丢弃，改为入队并在 `GM_OPEN` 后按序转发
+- 端到端验证：`loginsrv(15500)` + `logingate(7000)` + `rungate(7200)` + `m2server(16000)` 全链路
+  `CM_QUERYCHR → SM_QUERYCHR`、`CM_NEWCHR → SM_NEWCHR_SUCCESS`、
+  `CM_SELCHR → SM_STARTPLAY/SM_LOGON/SM_ABILITY/SM_SENDMYMAGIC/背包`、
+  `CM_TURN → SM_TURN`、`CM_WALK → SM_WALK`、`CM_HIT → SM_HIT`
+
 ## 许可证
 
 MIT License - 详见 [LICENSE](LICENSE) 文件

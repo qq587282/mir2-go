@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -688,57 +689,110 @@ func handleQueryChar(sess *network.GateSession, sd *SessionData, body []byte) {
 		if err == nil && acc != nil {
 			characters, err := database.GetCharactersByAccount(acc.AccountID)
 			if err == nil && len(characters) > 0 {
-				for _, char := range characters {
-					sendCharInfo(sess, char)
-				}
+				sendCharList(sess, characters)
 				return
 			}
 		}
 	}
 
-	sendTestCharInfo(sess, account)
+	sendCharList(sess, []*db.Character{{
+		Name:    account + "_char",
+		Job:     0,
+		Hair:    2,
+		Level:   1,
+		Gender:  0,
+		MapName: "0",
+	}})
 }
 
-func sendTestCharInfo(sess *network.GateSession, account string) {
-	charName := account + "_char"
-	charData := []byte(fmt.Sprintf("%s/%d/%d/%d/%d/", charName, 0, 2, 1, 0))
+// sendCharList 按源码格式发送 SM_QUERYCHR：`[*]名字/职业/发型/等级/性别/`。
+func sendCharList(sess *network.GateSession, characters []*db.Character) {
+	if len(characters) == 0 {
+		return
+	}
 
-	msg := make([]byte, protocol.SizeDefaultMessage+len(charData))
-	binary.LittleEndian.PutUint32(msg[0:4], 0)
-	binary.LittleEndian.PutUint16(msg[4:6], protocol.SM_QUERYCHR)
-	binary.LittleEndian.PutUint16(msg[12:14], uint16(len(charData)))
-	copy(msg[protocol.SizeDefaultMessage:], charData)
+	var body []byte
+	for _, char := range characters {
+		if char == nil {
+			continue
+		}
+		body = append(body, []byte(fmt.Sprintf("%s/%d/%d/%d/%d/",
+			char.Name, char.Job, char.Hair, char.Level, char.Gender))...)
+	}
+	if len(body) == 0 {
+		return
+	}
 
-	sess.Send(network.EncodePacket(msg))
-	logger.Info("Sent test character info", zap.String("account", account), zap.String("charName", charName))
+	msg := &protocol.TDefaultMessage{
+		Ident: protocol.SM_QUERYCHR,
+		Recog: int32(len(characters)),
+		Tag:   1,
+	}
+	data := append(msg.Pack(), body...)
+	sess.Send(network.EncodePacket(data))
+	logger.Info("Sent character list", zap.Int("count", len(characters)))
+}
+
+func parseCharName(body []byte) string {
+	text := strings.TrimRight(string(body), "\x00 ")
+	if text == "" {
+		return ""
+	}
+	if idx := strings.LastIndex(text, "/"); idx >= 0 {
+		text = text[idx+1:]
+	}
+	return strings.TrimSpace(text)
+}
+
+// parseNewCharBody 解析 CM_NEWCHR：官方客户端格式 `uid/name/hair/job/sex`。
+func parseNewCharBody(body []byte) (name string, job, gender, hair byte, ok bool) {
+	text := strings.TrimRight(string(body), "\x00 ")
+	parts := strings.Split(text, "/")
+	if len(parts) >= 5 {
+		name = strings.TrimSpace(parts[1])
+		hairV, err1 := strconv.Atoi(strings.TrimSpace(parts[2]))
+		jobV, err2 := strconv.Atoi(strings.TrimSpace(parts[3]))
+		sexV, err3 := strconv.Atoi(strings.TrimSpace(parts[4]))
+		if name == "" || err1 != nil || err2 != nil || err3 != nil {
+			return "", 0, 0, 0, false
+		}
+		return name, byte(jobV), byte(sexV), byte(hairV), true
+	}
+
+	if len(body) >= 62 {
+		name = strings.TrimSpace(strings.TrimRight(string(body[:30]), "\x00 "))
+		if name == "" {
+			return "", 0, 0, 0, false
+		}
+		return name, body[30], body[31], uint8(body[32]), true
+	}
+
+	return "", 0, 0, 0, false
 }
 
 func sendCharInfo(sess *network.GateSession, char *db.Character) {
-	charStr := fmt.Sprintf("%s/%d/%d/%d/%d/",
-		char.Name, char.Job, char.Hair, char.Level, char.Gender)
+	sendCharList(sess, []*db.Character{char})
+}
 
-	charData := []byte(charStr)
-	msg := make([]byte, protocol.SizeDefaultMessage+len(charData))
-	binary.LittleEndian.PutUint32(msg[0:4], 0)
-	binary.LittleEndian.PutUint16(msg[4:6], protocol.SM_QUERYCHR)
-	binary.LittleEndian.PutUint16(msg[12:14], uint16(len(charData)))
-	copy(msg[protocol.SizeDefaultMessage:], charData)
-
-	sess.Send(network.EncodePacket(msg))
+func sendTestCharInfo(sess *network.GateSession, account string) {
+	sendCharList(sess, []*db.Character{{
+		Name:    account + "_char",
+		Job:     0,
+		Hair:    2,
+		Level:   1,
+		Gender:  0,
+		MapName: "0",
+	}})
 }
 
 func handleNewChar(sess *network.GateSession, sd *SessionData, body []byte) {
-	if sd == nil || sd.Account == "" || len(body) < 62 {
+	if sd == nil || sd.Account == "" {
 		sendMessage(sess, protocol.SM_NEWCHR_FAIL, 0, 0, 0, 0)
 		return
 	}
 
-	name := string(body[:30])
-	job := body[30]
-	gender := body[31]
-	hair := uint8(body[32])
-
-	if name == "" {
+	name, job, gender, hair, ok := parseNewCharBody(body)
+	if !ok || name == "" {
 		sendMessage(sess, protocol.SM_NEWCHR_FAIL, 0, 0, 0, 0)
 		return
 	}
@@ -747,7 +801,7 @@ func handleNewChar(sess *network.GateSession, sd *SessionData, body []byte) {
 		Name:    name,
 		Job:     actor.Job(job),
 		Gender:  actor.Gender(gender),
-		Hair:    byte(hair),
+		Hair:    hair,
 		Level:   1,
 		Gold:    0,
 		MapName: "0",
@@ -775,12 +829,16 @@ func handleNewChar(sess *network.GateSession, sd *SessionData, body []byte) {
 }
 
 func handleDelChar(sess *network.GateSession, sd *SessionData, body []byte) {
-	if sd == nil || sd.Account == "" || len(body) < 30 {
+	if sd == nil || sd.Account == "" {
 		sendMessage(sess, protocol.SM_DELCHR_FAIL, 0, 0, 0, 0)
 		return
 	}
 
-	name := string(body[:30])
+	name := parseCharName(body)
+	if name == "" {
+		sendMessage(sess, protocol.SM_DELCHR_FAIL, 0, 0, 0, 0)
+		return
+	}
 
 	if database != nil {
 		ch, _ := database.GetCharacterByName(name)
@@ -805,13 +863,18 @@ func handleSelChar(sess *network.GateSession, sd *SessionData, body []byte) {
 		return
 	}
 
-	if len(body) < 30 {
-		logger.Warn("Body too short", zap.Int("bodyLen", len(body)))
+	if len(body) == 0 {
+		logger.Warn("Body empty")
 		sendMessage(sess, protocol.SM_STARTFAIL, 0, 0, 0, 0)
 		return
 	}
 
-	name := string(body[:30])
+	name := parseCharName(body)
+	if name == "" {
+		logger.Warn("Character name empty")
+		sendMessage(sess, protocol.SM_STARTFAIL, 0, 0, 0, 0)
+		return
+	}
 	logger.Info("Selecting character", zap.String("name", name))
 
 	var char *db.Character

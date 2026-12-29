@@ -756,7 +756,23 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
 - `Player.Divorce()`：清空双方配偶并置 `Divorced`
 - 脚本命令 `MARRY <角色名>` / `DIVORCE`（`envir/Npc_*.txt` 可调用）
 
-## 44. 后续任务（按优先级）
+## 44. 官方客户端联调修正（已完成）
+
+角色协议按 `SelectClient.pas` / `ClMain.pas` 对齐：
+
+- `CM_QUERYCHR` body = `账号/认证码`
+- `CM_NEWCHR` body = `账号/角色名/发型/职业/性别`
+- `CM_SELCHR` body = `账号/角色名`
+- `CM_DELCHR` body = `角色名`
+- `SM_QUERYCHR`：`Recog`=角色数、`Tag`=1，body = `[*]名字/职业/发型/等级/性别/`
+  （旧实现把长度写进了 body 前 2 字节，已修复）
+- 新增 `parseCharName` / `parseNewCharBody`，兼容旧的定长测试包
+- RunGate 修复：M2Server 未连接时收到的客户端消息入队，`GM_OPEN` 后按序转发
+
+端到端验证（4 进程）：`loginsrv 15500`、`logingate 7000`、`rungate 7200`、`m2server 16000`
+完成 `CM_QUERYCHR`/`CM_NEWCHR`/`CM_SELCHR`/`CM_TURN`/`CM_WALK`/`CM_HIT` 全链路。
+
+## 45. 后续任务（按优先级）
 
 ### P0 协议与基础数据
 
