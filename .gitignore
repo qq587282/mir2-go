@@ -48,6 +48,7 @@ test_out.txt
 # Text files (do not track)
 *.txt
 !envir/**/*.txt
+!Castle/**/*.txt
 
 # Real map files (large binaries, provided separately)
 maps/
