@@ -182,7 +182,15 @@ func (se *ScriptEngine) runWithContext(script *Script, ctx *Context, start int) 
 			// nothing
 
 		case "SAY":
-			ctx.Say(strings.Join(line.Params, " "))
+			text := strings.Join(line.Params, " ")
+			text, labels := splitSayButtons(text)
+			text = strings.Join(strings.Fields(text), " ")
+			if text != "" {
+				ctx.Say(text)
+			}
+			for _, label := range labels {
+				ctx.Button(label)
+			}
 
 		case "NOSAY", "CLOSEALL":
 			// nothing
@@ -857,6 +865,42 @@ func jobMatches(player *actor.Player, want string) bool {
 		return player.Job == actor.JobRogue
 	}
 	return false
+}
+
+// splitSayButtons 从对话文本中提取 <text/label> 按钮，返回去掉按钮后的文本与标签。
+func splitSayButtons(text string) (string, []string) {
+	var (
+		labels []string
+		b      strings.Builder
+	)
+
+	for {
+		start := strings.Index(text, "<")
+		if start < 0 {
+			b.WriteString(text)
+			break
+		}
+		end := strings.Index(text[start:], ">")
+		if end < 0 {
+			b.WriteString(text)
+			break
+		}
+		end += start
+
+		b.WriteString(text[:start])
+		content := strings.TrimSpace(text[start+1 : end])
+		label := content
+		if idx := strings.LastIndex(content, "/"); idx >= 0 {
+			label = content[idx+1:]
+		}
+		label = strings.TrimSpace(label)
+		if label != "" {
+			labels = append(labels, label)
+		}
+		text = text[end+1:]
+	}
+
+	return strings.TrimSpace(b.String()), labels
 }
 
 // playerManagerCountOnMap 统计指定地图上的在线角色数量。

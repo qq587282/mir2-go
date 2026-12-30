@@ -789,6 +789,9 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
 - `<Sell/@sell>` 形式按钮行解析为 `BUTTON`
 - `SET [n] v` / `check [n] v`：玩家任务标记读写（`Player.QuestFlags`）
 - `skipBlock` 支持多个相邻 `#IF` 块（无 `#ENDIF`）与 `BREAK` 提前结束
+- 对话文本中的 `<Sell/@sell>` 按钮会被提取为按钮列表，文本本身不再显示标记；
+  `\` 续行会被去掉，多行对话合并为单行文本
+- 标签前的价格/商品表元数据不再被当作对话输出
 - 新增条件：`CHECKITEMW`（穿戴）、`CHECKBAGGAGE`（背包空间）、`CHECKLUCKYPOINT`（幸运值）、
   `CHECKHUM <地图> <人数>`、`CHECKMONMAP <地图> <怪物> <数量>`、`CHECKDURA`/`CHECKDURAEVA`（耐久）
 - 实测可执行真实 `Market_def/1Bme-0.txt` 与 `MapQuest_def/Q1RedmoonEvil1.txt`

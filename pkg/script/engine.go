@@ -205,6 +205,7 @@ func (se *ScriptEngine) ParseScript(filename, content string) (*Script, error) {
 	}
 
 	lines := strings.Split(content, "\n")
+	seenLabel := false
 	for i := 0; i < len(lines); i++ {
 		line := strings.TrimSpace(lines[i])
 		if line == "" || strings.HasPrefix(line, ";") {
@@ -215,6 +216,7 @@ func (se *ScriptEngine) ParseScript(filename, content string) (*Script, error) {
 			label := strings.Trim(line, "[]")
 			label = strings.TrimPrefix(label, "@")
 			script.Labels[label] = i
+			seenLabel = true
 			continue
 		}
 
@@ -223,7 +225,7 @@ func (se *ScriptEngine) ParseScript(filename, content string) (*Script, error) {
 			text := strings.TrimSpace(strings.TrimPrefix(line, "#SAY"))
 			params := make([]string, 0, 4)
 			if text != "" {
-				params = append(params, text)
+				params = append(params, strings.TrimRight(text, "\\"))
 			}
 			for i+1 < len(lines) {
 				next := strings.TrimSpace(lines[i+1])
@@ -232,7 +234,7 @@ func (se *ScriptEngine) ParseScript(filename, content string) (*Script, error) {
 					isScriptCommand(next) {
 					break
 				}
-				params = append(params, next)
+				params = append(params, strings.TrimRight(next, "\\"))
 				i++
 			}
 			script.Lines = append(script.Lines, ScriptLine{LineNum: i, Command: "SAY", Params: params})
@@ -270,8 +272,8 @@ func (se *ScriptEngine) ParseScript(filename, content string) (*Script, error) {
 			continue
 		}
 
-		// 标准 Mir2 脚本：标签后的纯文本行等同于 SAY
-		if !strings.HasPrefix(line, "#") && !strings.HasPrefix(line, "@") &&
+		// 标准 Mir2 脚本：标签后的纯文本行等同于 SAY（标签前的价格/商品表等元数据忽略）
+		if seenLabel && !strings.HasPrefix(line, "#") && !strings.HasPrefix(line, "@") &&
 			!strings.HasPrefix(line, "[") && !strings.HasPrefix(line, "(") &&
 			!isScriptCommand(line) {
 			text := strings.TrimRight(line, "\\")
