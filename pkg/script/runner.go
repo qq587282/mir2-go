@@ -102,6 +102,18 @@ func (se *ScriptEngine) RunScriptAt(script *Script, ctx *Context, label string) 
 	return se.runWithContext(script, ctx, start)
 }
 
+// questFlagIndex 解析 `[401]` 形式的任务标记索引。
+func questFlagIndex(param string) int32 {
+	value := strings.TrimSpace(param)
+	value = strings.TrimPrefix(value, "[")
+	value = strings.TrimSuffix(value, "]")
+	idx, err := strconv.Atoi(strings.TrimSpace(value))
+	if err != nil || idx < 0 {
+		return -1
+	}
+	return int32(idx)
+}
+
 func normalizeLabel(label string) string {
 	label = strings.TrimSpace(label)
 	label = strings.Trim(label, "[]")
@@ -239,6 +251,13 @@ func (se *ScriptEngine) runWithContext(script *Script, ctx *Context, start int) 
 
 		case "SETVAR":
 			se.doSetVar(line.Params, ctx)
+
+		case "SET", "SETFLAG":
+			if ctx.Player != nil && len(line.Params) >= 2 {
+				if idx := questFlagIndex(line.Params[0]); idx >= 0 {
+					ctx.Player.SetQuestFlag(idx, int32(atoiDefault(line.Params[1], 0)))
+				}
+			}
 
 		case "GETVAR":
 			// 变量读取由 CMPVAR 使用
@@ -460,6 +479,10 @@ func skipBlock(lines []ScriptLine, from int) int {
 	for i := from; i < len(lines); i++ {
 		switch lines[i].Command {
 		case "IF":
+			if depth == 1 {
+				// 源码脚本常用多个相邻 #IF 块，没有 #ENDIF
+				return i
+			}
 			depth++
 		case "ENDIF":
 			depth--
@@ -472,6 +495,10 @@ func skipBlock(lines []ScriptLine, from int) int {
 			}
 		case "ELSEACT":
 			if depth == 1 {
+				return i + 1
+			}
+		case "BREAK":
+			if depth <= 1 {
 				return i + 1
 			}
 		}
@@ -496,6 +523,16 @@ func (se *ScriptEngine) evalCondition(cond Condition, ctx *Context) bool {
 	player := ctx.Player
 
 	switch cond.Type {
+	case "CHECK", "CHECKFLAG":
+		if player == nil || len(cond.Params) < 2 {
+			return false
+		}
+		idx := questFlagIndex(cond.Params[0])
+		if idx < 0 {
+			return false
+		}
+		return int64(player.GetQuestFlag(idx)) == int64(atoiDefault(cond.Params[1], 0))
+
 	case "CHECKLEVELEX", "CHECKLEVEL":
 		if player == nil || len(cond.Params) < 2 {
 			return false

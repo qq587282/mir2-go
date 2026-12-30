@@ -771,7 +771,23 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
 - NPC：`Npcs.txt` + `Merchant.txt` 共 189 个，脚本来自 `Npc_def`（18 个）与 `Market_def`（280 个）；
   NPC 通过 `SM_TURN` + `TCharDesc` 广播出现，点击后执行对应脚本
 - 出生点：`StartPoint.txt`（7 张地图），新建/临时角色随机取点
+- 守卫：`GuardList.txt`（51 个），使用 `Guard` 怪物模板并以守卫 AI 运行
+- 地图任务：`MapQuest.txt`（10 条）+ `MapQuest_def`（10 个脚本），击杀怪物后按 `[标记]=条件` 触发
+- 沙巴克：`Castle/0/SabukW.txt` 覆盖城堡地图（3）、王宫、城门、3 段城墙、4 守卫、12 弓箭手
+- 小地图：`MiniMap.txt` 已加载（服务端仅记录，小地图显示由客户端使用）
 - 25 个 GBK 编码文本（`ItemBox/MapInfo/MonSayMsg/Robot/StartPoint`、部分 `Market_def`/`Npc_def`/`MonItems`）已转为 UTF-8
+
+## 脚本引擎兼容修正 (2026-12-30)
+
+按真实 NPC/任务脚本补齐语法支持：
+
+- `#IF` 独占一行、条件写在随后若干行（原实现只支持 `#IF <条件>` 同行写法）
+- 条件关键字大小写不敏感（`check`/`CHECK`）
+- 标签后的纯文本行按 `SAY` 处理（Mir2 NPC 脚本的常见写法）
+- `<Sell/@sell>` 形式按钮行解析为 `BUTTON`
+- `SET [n] v` / `check [n] v`：玩家任务标记读写（`Player.QuestFlags`）
+- `skipBlock` 支持多个相邻 `#IF` 块（无 `#ENDIF`）与 `BREAK` 提前结束
+- 实测可执行真实 `Market_def/1Bme-0.txt` 与 `MapQuest_def/Q1RedmoonEvil1.txt`
 
 代码改动：
 

@@ -31,6 +31,7 @@ func triggerKillMon(player *actor.Player, monster *actor.TMonster) {
 	}
 	runTrigger(player, "@KillMon")
 	runTrigger(player, fmt.Sprintf("@OnKillMob(%s)", monster.Name))
+	processMapQuest(player, monster.Name)
 }
 
 // triggerOpenBox 开箱触发：@OpenBox。

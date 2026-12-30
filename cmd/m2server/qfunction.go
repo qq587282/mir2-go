@@ -138,6 +138,32 @@ func runQFunctionVars(player *actor.Player, label string, vars map[string]string
 	return true
 }
 
+// runScriptFile 执行任意脚本文件的指定标签（用于 MapQuest 触发脚本）。
+func runScriptFile(player *actor.Player, path, label string) bool {
+	if player == nil || path == "" {
+		return false
+	}
+
+	script := loadNPCScript(path)
+	if script == nil {
+		return false
+	}
+
+	ctx := npcscript.NewContext(player)
+	ctx.Broadcast = broadcastSystemMessage
+	ctx.GuildMessage = broadcastGuildMessage
+
+	engine := npcscript.NewScriptEngine()
+	if err := engine.RunScriptAt(script, ctx, label); err != nil {
+		return false
+	}
+
+	if sess := findSession(player); sess != nil {
+		sendScriptResult(sess, ctx)
+	}
+	return true
+}
+
 // runTrigger 供玩法事件调用（自动忽略未定义的标签）。
 func runTrigger(player *actor.Player, label string) {
 	runQFunction(player, label)

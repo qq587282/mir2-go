@@ -170,7 +170,8 @@ var scriptCommands = map[string]bool{
 	"CLEARSTATUS": true, "TIMEOPEN": true, "TIMECLOSE": true, "SAVEGOLD": true,
 	"GETGOLD": true, "VIEWGOLD": true, "RECALLGROUP": true, "CLEARPET": true,
 	"FORMATMSG": true, "CHANGEMODE": true, "ACT": true, "ELSEACT": true, "NOSAY": true,
-	"MARRY": true, "DIVORCE": true,
+	"MARRY": true, "DIVORCE": true, "SET": true, "SETFLAG": true,
+	"ROBOT_AUTORUN": true, "AUTORUN": true,
 }
 
 func isScriptCommand(line string) bool {
@@ -235,6 +236,70 @@ func (se *ScriptEngine) ParseScript(filename, content string) (*Script, error) {
 				i++
 			}
 			script.Lines = append(script.Lines, ScriptLine{LineNum: i, Command: "SAY", Params: params})
+			continue
+		}
+
+		// 标准 Mir2 脚本：`#IF` 单独一行，条件在其后的若干行，直到 #ACT/#SAY 等
+		if strings.HasPrefix(strings.ToUpper(line), "#IF") {
+			rest := strings.TrimSpace(line[3:])
+			condParts := make([]string, 0, 4)
+			if rest != "" {
+				condParts = append(condParts, rest)
+			} else {
+				for i+1 < len(lines) {
+					next := strings.TrimSpace(lines[i+1])
+					if next == "" {
+						i++
+						continue
+					}
+					if strings.HasPrefix(next, ";") {
+						break
+					}
+					if !isConditionLine(next) {
+						break
+					}
+					condParts = append(condParts, next)
+					i++
+				}
+			}
+			script.Lines = append(script.Lines, ScriptLine{
+				LineNum:    i,
+				Command:    "IF",
+				Conditions: se.parseConditions(strings.Join(condParts, " ")),
+			})
+			continue
+		}
+
+		// 标准 Mir2 脚本：标签后的纯文本行等同于 SAY
+		if !strings.HasPrefix(line, "#") && !strings.HasPrefix(line, "@") &&
+			!strings.HasPrefix(line, "[") && !strings.HasPrefix(line, "(") &&
+			!isScriptCommand(line) {
+			text := strings.TrimRight(line, "\\")
+			for strings.HasSuffix(strings.TrimSpace(line), "\\") && i+1 < len(lines) {
+				i++
+				line = strings.TrimSpace(lines[i])
+				text += " " + strings.TrimRight(line, "\\")
+			}
+			text = strings.TrimSpace(text)
+			if text != "" {
+				script.Lines = append(script.Lines, ScriptLine{
+					LineNum: i,
+					Command: "SAY",
+					Params:  []string{text},
+				})
+			}
+			continue
+		}
+
+		// 按钮行：<Sell/@sell> 或 <Ok>
+		if strings.HasPrefix(line, "<") && strings.HasSuffix(line, ">") {
+			for _, part := range parseButtonLine(line) {
+				script.Lines = append(script.Lines, ScriptLine{
+					LineNum: i,
+					Command: "BUTTON",
+					Params:  []string{part},
+				})
+			}
 			continue
 		}
 
@@ -328,6 +393,53 @@ func (se *ScriptEngine) parseParams(params string) []string {
 	return result
 }
 
+// parseButtonLine 解析 `<Sell/@sell><Ok/@ok>` 形式的按钮行。
+func parseButtonLine(line string) []string {
+	var buttons []string
+	rest := line
+	for {
+		start := strings.Index(rest, "<")
+		if start < 0 {
+			break
+		}
+		end := strings.Index(rest[start:], ">")
+		if end < 0 {
+			break
+		}
+		end += start
+		content := strings.TrimSpace(rest[start+1 : end])
+		label := content
+		if idx := strings.LastIndex(content, "/"); idx >= 0 {
+			label = content[idx+1:]
+		}
+		label = strings.TrimSpace(label)
+		if label != "" {
+			buttons = append(buttons, label)
+		}
+		rest = rest[end+1:]
+	}
+	return buttons
+}
+
+// isConditionLine 判断一行是否为 `#IF` 后的条件行。
+func isConditionLine(line string) bool {
+	line = strings.TrimSpace(line)
+	if line == "" || strings.HasPrefix(line, ";") || strings.HasPrefix(line, "#") {
+		return false
+	}
+
+	fields := strings.Fields(line)
+	if len(fields) == 0 {
+		return false
+	}
+
+	first := strings.ToLower(strings.TrimPrefix(fields[0], "!"))
+	if first == "and" || first == "or" {
+		return true
+	}
+	return strings.HasPrefix(first, "check") || strings.HasPrefix(first, "random")
+}
+
 func (se *ScriptEngine) parseConditions(condStr string) []Condition {
 	var conditions []Condition
 
@@ -339,10 +451,11 @@ func (se *ScriptEngine) parseConditions(condStr string) []Condition {
 	parts := strings.Fields(condStr)
 
 	for i := 0; i < len(parts); i++ {
-		cond := Condition{Type: parts[i]}
-		if strings.HasPrefix(parts[i], "!") {
+		token := strings.ToUpper(parts[i])
+		cond := Condition{Type: token}
+		if strings.HasPrefix(token, "!") {
 			cond.Negated = true
-			cond.Type = strings.TrimPrefix(parts[i], "!")
+			cond.Type = strings.TrimPrefix(token, "!")
 		}
 
 		i++

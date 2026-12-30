@@ -1221,6 +1221,9 @@ Decoded (31 bytes): ...
 | NPC | `Envir\Npcs.txt` + `Envir\Merchant.txt` | 189 个 NPC（含商店/传送/管理员） |
 | NPC 脚本 | `Envir\Npc_def`、`Envir\Market_def` | 18 + 280 个脚本 |
 | 出生点 | `Envir\StartPoint.txt` | 7 张地图的出生点 |
+| 守卫 | `Envir\GuardList.txt` | 51 个守卫 |
+| 地图任务 | `Envir\MapQuest.txt` + `MapQuest_def` | 10 条任务规则 |
+| 沙巴克 | `Castle\0\SabukW.txt` | 城堡地图 3、3 段城墙、4 守卫、12 弓箭手 |
 
 - 地图格式：52 字节 `TMapHeader` + 每格 12 字节 `TMapUnitInfo`（先 X 后 Y），与源码 `Envir.pas` 一致
 - `StdItems`/`Magic`/`Monster` 表通过 ADO 导出为 UTF-8 CSV：`envir/StdItem.txt`、`envir/Magic.txt`、`envir/Monster.txt`

@@ -246,6 +246,8 @@ type Player struct {
 	RememberItemIndex int32
 	RememberItemName  string
 
+	QuestFlags map[int32]int32
+
 	SpouseName string
 	Divorced   bool
 	MarryCount int
@@ -438,6 +440,25 @@ func (p *Player) AddItem(item *TItem) bool {
 	}
 	p.BagItems = append(p.BagItems, item)
 	return true
+}
+
+// GetQuestFlag 读取任务标记（对应 MapQuest 的 `check [n] v`）。
+func (p *Player) GetQuestFlag(idx int32) int32 {
+	if p == nil || p.QuestFlags == nil {
+		return 0
+	}
+	return p.QuestFlags[idx]
+}
+
+// SetQuestFlag 写入任务标记（对应 MapQuest 脚本的 `SET [n] v`）。
+func (p *Player) SetQuestFlag(idx int32, value int32) {
+	if p == nil {
+		return
+	}
+	if p.QuestFlags == nil {
+		p.QuestFlags = make(map[int32]int32)
+	}
+	p.QuestFlags[idx] = value
 }
 
 // Marry 与另一名玩家结婚（对应 ObjNpc 的结婚流程）。

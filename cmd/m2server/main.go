@@ -104,6 +104,9 @@ func main() {
 	loadDefaultMaps()
 	loadMonsterTemplates()
 	loadMonsterGen()
+	loadGuards()
+	loadMiniMaps()
+	loadMapQuests()
 
 	initDatabase(cfg)
 	if !loadDataFromDatabase() {

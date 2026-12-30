@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -23,6 +24,13 @@ func initCastle() {
 	}
 	if err := game.DefaultCastleManager.LoadAll("envir"); err != nil {
 		logger.Warn("Failed to load castle data", zap.Error(err))
+	}
+	if _, err := os.Stat("Castle/0/SabukW.txt"); err == nil {
+		if err := game.DefaultCastleManager.LoadSabukWall("Castle/0/SabukW.txt"); err != nil {
+			logger.Warn("Failed to load SabukW.txt", zap.Error(err))
+		} else {
+			logger.Info("Castle SabukW config loaded")
+		}
 	}
 
 	game.CastleBroadcast = broadcastSystemMessage
