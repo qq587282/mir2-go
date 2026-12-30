@@ -1224,6 +1224,10 @@ Decoded (31 bytes): ...
 | 守卫 | `Envir\GuardList.txt` | 51 个守卫 |
 | 地图任务 | `Envir\MapQuest.txt` + `MapQuest_def` | 10 条任务规则 |
 | 沙巴克 | `Castle\0\SabukW.txt` | 城堡地图 3、3 段城墙、4 守卫、12 弓箭手 |
+| 管理/限制 | `AdminList.txt`、`DenyChrNameList.txt` | 3 个 GM 账号、保留角色名（本次为空） |
+| 寄售白名单 | `AllowSellOffItem.txt` | 878 个允许寄售的物品 |
+| 安全点 | `SafePoint.txt` | 各地图安全点 |
+| 命令别名 | `Command.ini` | 7 个命令别名（如 `LetShout` → `AllowShout`） |
 
 - 地图格式：52 字节 `TMapHeader` + 每格 12 字节 `TMapUnitInfo`（先 X 后 Y），与源码 `Envir.pas` 一致
 - `StdItems`/`Magic`/`Monster` 表通过 ADO 导出为 UTF-8 CSV：`envir/StdItem.txt`、`envir/Magic.txt`、`envir/Monster.txt`

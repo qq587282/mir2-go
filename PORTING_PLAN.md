@@ -775,6 +775,8 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
 - 地图任务：`MapQuest.txt`（10 条）+ `MapQuest_def`（10 个脚本），击杀怪物后按 `[标记]=条件` 触发
 - 沙巴克：`Castle/0/SabukW.txt` 覆盖城堡地图（3）、王宫、城门、3 段城墙、4 守卫、12 弓箭手
 - 小地图：`MiniMap.txt` 已加载（服务端仅记录，小地图显示由客户端使用）
+- `AdminList.txt`（GM 账号）、`DenyChrNameList.txt`（保留角色名）、`SafePoint.txt`、`AllowSellOffItem.txt`（878 个寄售白名单）
+- `Command.ini` 命令别名（`LetShout` → `AllowShout` 等 7 条，注册为同处理器的别名命令）
 - 25 个 GBK 编码文本（`ItemBox/MapInfo/MonSayMsg/Robot/StartPoint`、部分 `Market_def`/`Npc_def`/`MonItems`）已转为 UTF-8
 
 ## 脚本引擎兼容修正 (2026-12-30)

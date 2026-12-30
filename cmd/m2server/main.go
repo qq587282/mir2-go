@@ -107,6 +107,8 @@ func main() {
 	loadGuards()
 	loadMiniMaps()
 	loadMapQuests()
+	loadEnvirConfigs()
+	loadCommandAliases()
 
 	initDatabase(cfg)
 	if !loadDataFromDatabase() {
@@ -824,7 +826,7 @@ func handleNewChar(sess *network.GateSession, sd *SessionData, body []byte) {
 	}
 
 	name, job, gender, hair, ok := parseNewCharBody(body)
-	if !ok || name == "" {
+	if !ok || name == "" || isChrNameDenied(name) {
 		sendMessage(sess, protocol.SM_NEWCHR_FAIL, 0, 0, 0, 0)
 		return
 	}
@@ -949,6 +951,11 @@ func handleSelChar(sess *network.GateSession, sd *SessionData, body []byte) {
 	player.MP = int32(char.MP)
 	player.Gold = char.Gold
 	player.Account = sd.Account
+	if isAdminAccount(sd.Account) {
+		player.Permission = 10
+		player.GameMaster = true
+		player.AdminMode = true
+	}
 
 	initPlayerMagics(player)
 	loadPlayerSnapshot(player)

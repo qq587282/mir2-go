@@ -189,6 +189,11 @@ func handleSellOffItem(sess *network.GateSession, sd *SessionData, param, tag, s
 		return
 	}
 
+	if !isSellOffItemAllowed(attr.Name) {
+		sendSellOffResult(sess, protocol.SM_SENDUSERSELLOFFITEM_FAIL, market.AddFailForbidden)
+		return
+	}
+
 	if sellGold <= 0 {
 		sendSellOffResult(sess, protocol.SM_SENDUSERSELLOFFITEM_FAIL, market.AddFailDuration)
 		return
