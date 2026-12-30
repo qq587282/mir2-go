@@ -2,6 +2,7 @@ package actor
 
 import (
 	"math/rand"
+	"strings"
 	"sync"
 	"time"
 
@@ -888,6 +889,26 @@ func (p *Player) Die(killer Actor) {
 
 func FindPlayerByName(name string) *Player {
 	return GetPlayerManager().GetPlayerByName(name)
+}
+
+// MaxBagItems 是角色背包容量（对应 MAXBAGITEM）。
+const MaxBagItems = protocol.MAXBAGITEM
+
+// CountMonstersOnMap 统计指定地图上名称匹配的怪物数量。
+func CountMonstersOnMap(mapName, monsterName string) int {
+	if mapName == "" || monsterName == "" {
+		return 0
+	}
+	count := 0
+	for _, mon := range GetMonsterManager().GetAllMonsters() {
+		if mon == nil || !mon.Alive {
+			continue
+		}
+		if mon.MapName == mapName && strings.EqualFold(mon.MonsterName, monsterName) {
+			count++
+		}
+	}
+	return count
 }
 
 // DieScatterBagRate 对应 g_Config.nDieScatterBagRate（默认 3，即 1/3 概率）。

@@ -584,6 +584,65 @@ func (se *ScriptEngine) evalCondition(cond Condition, ctx *Context) bool {
 		}
 		return jobMatches(player, cond.Params[0])
 
+	case "CHECKITEMW":
+		if player == nil || len(cond.Params) < 1 {
+			return false
+		}
+		name := cond.Params[0]
+		for i := range player.UseItems {
+			it := &player.UseItems[i]
+			if it.MakeIndex == 0 {
+				continue
+			}
+			if attr := item.GetItemByIndex(int(it.Index)); attr != nil && strings.EqualFold(attr.Name, name) {
+				return true
+			}
+		}
+		return false
+
+	case "CHECKLUCKYPOINT":
+		if player == nil || len(cond.Params) < 1 {
+			return false
+		}
+		return int64(player.AddAbility.Luck) >= int64(atoiDefault(cond.Params[0], 0))
+
+	case "CHECKBAGGAGE":
+		if player == nil {
+			return false
+		}
+		free := actor.MaxBagItems - len(player.BagItems)
+		if free <= 0 {
+			return false
+		}
+		if len(cond.Params) >= 1 && cond.Params[0] != "" {
+			attr := item.FindItem(cond.Params[0])
+			if attr == nil {
+				return true
+			}
+			return actor.MaxBagItems-len(player.BagItems) > 0
+		}
+		return true
+
+	case "CHECKHUM":
+		if len(cond.Params) >= 2 {
+			mapName := cond.Params[0]
+			need := atoiDefault(cond.Params[1], 0)
+			return int64(playerManagerCountOnMap(mapName)) >= int64(need)
+		}
+		if len(cond.Params) == 1 {
+			return player != nil && strings.EqualFold(player.MapName, cond.Params[0])
+		}
+		return false
+
+	case "CHECKMONMAP":
+		if len(cond.Params) >= 3 {
+			mapName := cond.Params[0]
+			monName := cond.Params[1]
+			need := atoiDefault(cond.Params[2], 0)
+			return int64(actor.CountMonstersOnMap(mapName, monName)) >= int64(need)
+		}
+		return false
+
 	case "CHECKPKPOINT":
 		if player == nil || len(cond.Params) < 2 {
 			return false
@@ -773,6 +832,17 @@ func jobMatches(player *actor.Player, want string) bool {
 		return player.Job == actor.JobRogue
 	}
 	return false
+}
+
+// playerManagerCountOnMap 统计指定地图上的在线角色数量。
+func playerManagerCountOnMap(mapName string) int {
+	count := 0
+	for _, p := range actor.GetPlayerManager().GetAllPlayers() {
+		if p != nil && p.Alive && strings.EqualFold(p.MapName, mapName) {
+			count++
+		}
+	}
+	return count
 }
 
 func absInt(v int) int {
