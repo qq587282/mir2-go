@@ -77,6 +77,27 @@ func TestConditionCheckLuckyPoint(t *testing.T) {
 	}
 }
 
+func TestConditionCheckDura(t *testing.T) {
+	item.AddItem(item.ItemAttr{Name: "耐久测试剑", StdMode: 5, Shape: 1, DuraMax: 40})
+	attr := item.FindItem("耐久测试剑")
+	if attr == nil {
+		t.Fatal("item missing")
+	}
+
+	player := actor.NewPlayer(85008, "dura")
+	player.UseItems[protocol.U_WEAPON] = actor.TItem{MakeIndex: 2, Index: uint16(attr.Index), Dura: 15, DuraMax: 40}
+
+	ok, _ := runCondition(t, player, "[@main]\n#IF\nCHECKDURA 耐久测试剑 10\n#ACT\nSAY yes\n")
+	if !ok {
+		t.Fatal("dura 15 should satisfy CHECKDURA 10")
+	}
+
+	ok, _ = runCondition(t, player, "[@main]\n#IF\nCHECKDURA 耐久测试剑 20\n#ACT\nSAY yes\n")
+	if ok {
+		t.Fatal("dura 15 should not satisfy CHECKDURA 20")
+	}
+}
+
 func TestConditionCheckHum(t *testing.T) {
 	manager := actor.GetPlayerManager()
 	a := actor.NewPlayer(85004, "hum_a")

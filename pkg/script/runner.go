@@ -643,6 +643,31 @@ func (se *ScriptEngine) evalCondition(cond Condition, ctx *Context) bool {
 		}
 		return false
 
+	case "CHECKDURA", "CHECKDURAEVA":
+		if player == nil || len(cond.Params) < 2 {
+			return false
+		}
+		name := cond.Params[0]
+		need := atoiDefault(cond.Params[1], 0)
+		for i := range player.UseItems {
+			it := &player.UseItems[i]
+			if it.MakeIndex == 0 {
+				continue
+			}
+			attr := item.GetItemByIndex(int(it.Index))
+			if attr == nil || !strings.EqualFold(attr.Name, name) {
+				continue
+			}
+			if cond.Type == "CHECKDURAEVA" {
+				if it.DuraMax <= 0 {
+					return false
+				}
+				return int64(it.Dura*100/it.DuraMax) >= int64(need)
+			}
+			return int64(it.Dura) >= int64(need)
+		}
+		return false
+
 	case "CHECKPKPOINT":
 		if player == nil || len(cond.Params) < 2 {
 			return false
