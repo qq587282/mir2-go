@@ -548,9 +548,9 @@ func handleMessage(sess *network.GateSession, ident, param, tag, series uint16, 
 	case protocol.CM_MERCHANTDLGSELECT:
 		handleMerchantDlgSelect(sess, sd, body)
 	case protocol.CM_USERBUYITEM:
-		handleUserBuyItem(sess, sd, body)
+		handleUserBuyItem(sess, sd, param, tag, body)
 	case protocol.CM_USERSELLITEM:
-		handleUserSellItem(sess, sd, body)
+		handleUserSellItem(sess, sd, param, tag, body)
 	case protocol.CM_CREATEGROUP:
 		handleCreateGroup(sess, sd)
 	case protocol.CM_ADDGROUPMEMBER:
@@ -1364,6 +1364,7 @@ func handleClickNPC(sess *network.GateSession, sd *SessionData, param uint16) {
 	}
 
 	logger.Debug("Player click NPC", zap.String("player", sd.Player.Name), zap.String("npc", np.Name))
+	sd.NPC = np
 
 	if tryNPCScript(sess, sd, np) {
 		return
@@ -1403,71 +1404,78 @@ func handleMerchantDlgSelect(sess *network.GateSession, sd *SessionData, body []
 	}
 }
 
-func handleUserBuyItem(sess *network.GateSession, sd *SessionData, body []byte) {
-	if sd == nil || sd.Player == nil || len(body) < 8 {
+func handleUserBuyItem(sess *network.GateSession, sd *SessionData, param, tag uint16, body []byte) {
+	if sd == nil || sd.Player == nil {
 		return
 	}
 
-	itemIndex := int(binary.LittleEndian.Uint16(body[0:2]))
-	count := int(binary.LittleEndian.Uint16(body[2:4]))
-	if count < 1 {
-		count = 1
-	}
-
-	itemAttr := item.GetItemByIndex(itemIndex)
+	itemAttr := findBuyItem(body, param, tag)
 	if itemAttr == nil {
-		logger.Debug("Buy item: not found", zap.Int("index", itemIndex))
 		sendMessage(sess, protocol.SM_BUYITEM_FAIL, 0, 0, 0, 0)
 		return
 	}
 
+	count := 1
 	totalPrice := itemAttr.Price * int32(count)
 	if sd.Player.Gold < totalPrice {
-		logger.Debug("Buy item: not enough gold", zap.String("player", sd.Player.Name), zap.Int32("need", totalPrice), zap.Int32("have", sd.Player.Gold))
 		sendMessage(sess, protocol.SM_BUYITEM_FAIL, 0, 0, 0, 0)
 		return
 	}
 
-	freeSlots := protocol.MAXBAGITEM - len(sd.Player.BagItems)
-	if freeSlots < count {
+	if len(sd.Player.BagItems) >= protocol.MAXBAGITEM {
 		sendMessage(sess, protocol.SM_BUYITEM_FAIL, 0, 0, 0, 0)
 		return
 	}
 
-	for i := 0; i < count; i++ {
-		userItem := item.NewUserItem(itemIndex)
-		if userItem == nil {
-			break
-		}
-		userItem.MakeIndex = int32(time.Now().UnixNano()) + int32(i)
-		actorItem := actor.ToActorItem(userItem)
-		sd.Player.AddItem(actorItem)
-		sendItemUpdate(sess, actorItem)
+	userItem := item.NewUserItem(itemAttr.Index)
+	if userItem == nil {
+		sendMessage(sess, protocol.SM_BUYITEM_FAIL, 0, 0, 0, 0)
+		return
 	}
+	userItem.MakeIndex = int32(time.Now().UnixNano())
+	actorItem := actor.ToActorItem(userItem)
+	sd.Player.AddItem(actorItem)
+	sendItemUpdate(sess, actorItem)
 
 	sd.Player.Gold -= totalPrice
 	sendGoldChanged(sess, sd.Player.Gold)
 
-	logger.Info("Player bought item",
-		zap.String("player", sd.Player.Name),
-		zap.String("item", itemAttr.Name),
-		zap.Int("count", count),
-		zap.Int32("totalPrice", totalPrice),
-	)
-
-	sendMessage(sess, protocol.SM_BUYITEM_SUCCESS, 0, 0, 0, 0)
+	sendMessage(sess, protocol.SM_BUYITEM_SUCCESS, 0, 0, 0, int32(itemAttr.Index))
 }
 
-func handleUserSellItem(sess *network.GateSession, sd *SessionData, body []byte) {
-	if sd == nil || sd.Player == nil || len(body) < 2 {
+// findBuyItem 兼容官方客户端（body 为 EncodeString(物品名)）与旧版二进制格式。
+func findBuyItem(body []byte, param, tag uint16) *item.ItemAttr {
+	if len(body) > 0 {
+		if raw, err := protocol.DecodeBuffer(strings.TrimRight(string(body), "\x00")); err == nil {
+			name := strings.TrimRight(string(raw), "\x00 ")
+			if attr := item.FindItem(name); attr != nil {
+				return attr
+			}
+		}
+	}
+	if len(body) >= 2 {
+		idx := int(binary.LittleEndian.Uint16(body[0:2]))
+		if attr := item.GetItemByIndex(idx); attr != nil {
+			return attr
+		}
+	}
+	idx := int(param) | int(tag)<<16
+	return item.GetItemByIndex(idx)
+}
+
+func handleUserSellItem(sess *network.GateSession, sd *SessionData, param, tag uint16, body []byte) {
+	if sd == nil || sd.Player == nil {
 		return
 	}
 
-	makeIndex := int32(binary.LittleEndian.Uint16(body[0:2]))
+	makeIndex := int32(param) | int32(tag)<<16
+	if makeIndex == 0 && len(body) >= 2 {
+		makeIndex = int32(binary.LittleEndian.Uint16(body[0:2]))
+	}
 
 	var bagIdx int = -1
-	for i, item := range sd.Player.BagItems {
-		if item != nil && item.MakeIndex == makeIndex {
+	for i, it := range sd.Player.BagItems {
+		if it != nil && it.MakeIndex == makeIndex {
 			bagIdx = i
 			break
 		}
@@ -1656,38 +1664,54 @@ func sendMerchantDialog(sess *network.GateSession, options ...string) {
 }
 
 func sendGoodsList(sess *network.GateSession, sd *SessionData) {
-	var goodsData []byte
-	for _, goods := range []struct {
+	type goodsEntry struct {
 		name  string
-		price int32
-	}{
-		{"木剑", 100}, {"铁剑", 300}, {"青铜剑", 800}, {"炼狱", 5000},
-		{"魔杖", 400}, {"骨玉", 3000}, {"血饮", 8000},
-		{"布衣(男)", 100}, {"布衣(女)", 100}, {"轻型盔甲(男)", 500}, {"轻型盔甲(女)", 500},
-		{"中型盔甲(男)", 2000}, {"中型盔甲(女)", 2000}, {"重型盔甲(男)", 6000}, {"重型盔甲(女)", 6000},
-		{"魔法袍(男)", 800}, {"魔法袍(女)", 800},
-		{"金创药(小)", 50}, {"金创药(中)", 100}, {"金创药(大)", 200},
-		{"魔法药(小)", 50}, {"魔法药(中)", 100}, {"魔法药(大)", 200},
-		{"强效金创药", 300}, {"强效魔法药", 300}, {"疗伤药", 500},
-		{"回城卷", 30}, {"随机卷", 50}, {"地牢逃脱卷", 80},
-		{"祝福油", 500}, {"战神油", 1000}, {"修复油", 300},
-		{"古铜戒指", 100}, {"魔法戒指", 500}, {"力量戒指", 800}, {"护身符", 1500},
-		{"大手镯", 50}, {"小手镯", 50}, {"坚固手套", 300}, {"死神手套", 2000},
-		{"骷髅头盔", 1000}, {"道士头盔", 1500},
-		{"项链", 100}, {"Talisman", 300},
-	} {
-		nameBytes := []byte(goods.name)
-		entry := make([]byte, 1+len(nameBytes)+4)
-		entry[0] = byte(len(nameBytes))
-		copy(entry[1:], nameBytes)
-		binary.LittleEndian.PutUint32(entry[1+len(nameBytes):], uint32(goods.price))
-		goodsData = append(goodsData, entry...)
+		sub   int
+		price int
+		stock int
 	}
 
-	pageData := make([]byte, 2)
-	pageData[0] = 0
-	pageData[1] = byte(len(goodsData) / (1 + 5 + 4))
-	sendPacket(sess, protocol.SM_SENDGOODSLIST, append(pageData, goodsData...))
+	var goods []goodsEntry
+	npcID := int32(0)
+
+	if sd != nil && sd.NPC != nil {
+		npcID = sd.NPC.ID
+		for _, g := range sd.NPC.GoodsList {
+			attr := item.FindItem(g.ItemName)
+			if attr == nil {
+				continue
+			}
+			goods = append(goods, goodsEntry{name: attr.Name, price: int(attr.Price), stock: g.Count})
+		}
+	}
+
+	if len(goods) == 0 {
+		for _, g := range []struct {
+			name  string
+			price int
+		}{
+			{"金创药(小)", 50}, {"金创药(中)", 100}, {"金创药(大)", 200},
+			{"魔法药(小)", 50}, {"魔法药(中)", 100}, {"魔法药(大)", 200},
+			{"木剑", 100}, {"铁剑", 300}, {"青铜剑", 800},
+			{"布衣(男)", 100}, {"布衣(女)", 100},
+			{"回城卷", 30}, {"随机卷", 50},
+		} {
+			goods = append(goods, goodsEntry{name: g.name, price: g.price, stock: 100})
+		}
+	}
+
+	var sb strings.Builder
+	for _, g := range goods {
+		sb.WriteString(fmt.Sprintf("%s/%d/%d/%d/", g.name, g.sub, g.price, g.stock))
+	}
+
+	msg := &protocol.TDefaultMessage{
+		Ident: protocol.SM_SENDGOODSLIST,
+		Recog: npcID,
+		Param: uint16(len(goods)),
+	}
+	data := append(msg.Pack(), encodeTextBody(sb.String())...)
+	sess.Send(network.EncodePacket(data))
 }
 
 func sendUserSellList(sess *network.GateSession, sd *SessionData) {

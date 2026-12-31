@@ -86,6 +86,7 @@ func loadNpcFile(path string, merchantFormat bool) int {
 			scriptDir = "Market_def"
 		}
 		np.ScriptFile = filepath.Join("envir", scriptDir, fmt.Sprintf("%s-%s.txt", script, mapName))
+		np.GoodsList = loadNpcGoods(np.ScriptFile)
 		if apprValue, err := strconv.Atoi(appr); err == nil {
 			np.Appr = uint16(apprValue)
 		}
@@ -101,6 +102,55 @@ func loadNpcFile(path string, merchantFormat bool) int {
 	}
 
 	return count
+}
+
+// loadNpcGoods 解析 NPC 脚本中的 [goods] 段（物品名 数量 时间）。
+func loadNpcGoods(scriptPath string) []npc.TGoods {
+	if scriptPath == "" {
+		return nil
+	}
+
+	data, err := os.ReadFile(scriptPath)
+	if err != nil {
+		return nil
+	}
+
+	var goods []npc.TGoods
+	inGoods := false
+	for _, raw := range strings.Split(string(data), "\n") {
+		line := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
+		if line == "" || strings.HasPrefix(line, ";") {
+			continue
+		}
+		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+			inGoods = strings.EqualFold(strings.Trim(line, "[]"), "goods")
+			continue
+		}
+		if !inGoods {
+			continue
+		}
+
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		amount, errAmount := strconv.Atoi(fields[1])
+		if errAmount != nil || amount <= 0 {
+			amount = 1
+		}
+		timeMin := 0
+		if len(fields) > 2 {
+			timeMin, _ = strconv.Atoi(fields[2])
+		}
+
+		goods = append(goods, npc.TGoods{
+			ItemName:   fields[0],
+			Count:      amount,
+			RefillTime: uint32(timeMin),
+		})
+	}
+
+	return goods
 }
 
 // loadStartPoints 读取 StartPoint.txt（地图 起点X 起点Y ...）。

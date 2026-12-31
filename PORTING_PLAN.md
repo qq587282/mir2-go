@@ -783,6 +783,12 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
   注册为展示物品，领取时转为对应数值（`Player.GameGold`/`CreditPoint`/`GamePoint`/`Gold`/经验，随快照持久化）
 - `!Setup.txt`：`ClearDropOnFloorItemTime`（地面物品消失时间）、`CanShoutMsgLevel`（千里传音等级）、
   `MonsterPowerRate`（怪物属性倍率）、`CastleTaxRate`、`HumanMaxGold`
+
+## 47. 商店交互协议对齐（已完成）
+
+- NPC 脚本 `[goods]` 段解析（112 个 `Market_def` 脚本）
+- `SM_SENDGOODSLIST` 文本格式（`名称/分类/价格/库存/`，`Recog`=NPC 编号，`Param`=条目数）
+- `CM_USERBUYITEM` 按 `body=EncodeString(物品名)`、`CM_USERSELLITEM` 按 `Param/Tag` 组合 MakeIndex 解析
 - 25 个 GBK 编码文本（`ItemBox/MapInfo/MonSayMsg/Robot/StartPoint`、部分 `Market_def`/`Npc_def`/`MonItems`）已转为 UTF-8
 
 ## 脚本引擎兼容修正 (2026-12-30)

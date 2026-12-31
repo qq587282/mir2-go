@@ -1259,6 +1259,14 @@ mklink /J D:\code\mir2-go\maps "G:\...\Mir200\Map"
 - `SM_MERCHANTSAY` 按 `npcName/对话文本` 格式发送，`Recog` 为 NPC 编号，按钮以 `<文字/@标签>` 内嵌
 - 取消把每个按钮单独发一条 `SM_MERCHANTSAY` 的做法
 
+## 商店交互协议对齐 (2026-12-31)
+
+- 解析 NPC 脚本 `[goods]` 段（`物品名 数量 时间`）到 `TNormNpc.GoodsList`（112 个脚本有该段）
+- `SM_SENDGOODSLIST` 改为客户端格式：`Recog`=NPC 编号、`Param`=数量、body=`EncodeString(名称/分类/价格/库存/...)`
+- `CM_USERBUYITEM`：按官方客户端 `body=EncodeString(物品名)`、`Param/Tag=索引` 解析，兼容旧二进制格式
+- `CM_USERSELLITEM`：`Param/Tag` 组合为 MakeIndex，body 为物品名
+- 点击 NPC 时记录 `sd.NPC`，供 `@buy` 列表使用
+
 ## 许可证
 
 MIT License - 详见 [LICENSE](LICENSE) 文件
