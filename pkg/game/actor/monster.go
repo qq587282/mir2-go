@@ -965,7 +965,10 @@ func GetActorByID(id int32) Actor {
 	if player := GetPlayerManager().GetPlayer(id); player != nil {
 		return player
 	}
-	return GetMonsterManager().GetMonster(id)
+	if monster := GetMonsterManager().GetMonster(id); monster != nil {
+		return monster
+	}
+	return nil
 }
 
 func Distance(x1, y1, x2, y2 int) int {

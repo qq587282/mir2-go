@@ -1,0 +1,679 @@
+package main
+
+import (
+	"bytes"
+	"encoding/binary"
+	"fmt"
+	"net"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/mir2go/mir2/pkg/protocol"
+)
+
+const (
+	loginGateAddr = "127.0.0.1:7000"
+	selGateAddr   = "127.0.0.1:7100"
+	runGateAddr   = "127.0.0.1:7200"
+)
+
+type packet struct {
+	ident  uint16
+	recog  int32
+	param  uint16
+	tag    uint16
+	series uint16
+	raw    []byte
+	body   []byte
+}
+
+type client struct {
+	name string
+	conn net.Conn
+	code int
+	ch   chan packet
+}
+
+type loginState struct {
+	client  *client
+	account string
+	char    string
+	mapName string
+	x       int
+	y       int
+	id      int32
+	packets []packet
+}
+
+var failed int
+
+func check(cond bool, format string, args ...interface{}) {
+	msg := fmt.Sprintf(format, args...)
+	if cond {
+		fmt.Printf("[PASS] %s\n", msg)
+		return
+	}
+	failed++
+	fmt.Printf("[FAIL] %s\n", msg)
+}
+
+func main() {
+	account := "test"
+	charName := "ProbeChar"
+
+	if weaponIdx, name, ok := findEquipItem(); ok {
+		fmt.Printf("using equipment index %d (%s)\n", weaponIdx, name)
+	}
+
+	first, err := fullLogin(account, charName)
+	if err != nil {
+		fatal("login failed: %v", err)
+	}
+	defer first.client.close()
+
+	check(first.mapName != "", "SM_NEWMAP delivered map name %q", first.mapName)
+	check(first.id != 0, "SM_LOGON delivered player id %d", first.id)
+
+	runMovementTests(first.client, first)
+	runChatTests(first.client, first)
+
+	medMake, medOK := testMakeItem(first.client, 1)
+	check(medOK, "CM_SAY @make 1 delivered SM_ADDITEM")
+
+	runMerchantTests(first.client)
+	runDeletedCharTests(account)
+
+	if weaponIdx, _, ok := findEquipItem(); ok {
+		eqMake, eqOK := testMakeItem(first.client, weaponIdx)
+		check(eqOK, "CM_SAY @make %d delivered SM_ADDITEM", weaponIdx)
+		if eqOK {
+			runEquipTests(first.client, eqMake)
+		}
+	}
+
+	if medOK {
+		runDropPickupTests(first.client, medMake, first)
+	}
+
+	fmt.Println("--- reconnect to verify persistence ---")
+	first.client.close()
+	time.Sleep(1500 * time.Millisecond)
+
+	second, err := fullLogin(account, charName)
+	if err != nil {
+		fatal("relogin failed: %v", err)
+	}
+	defer second.client.close()
+
+	pkts := second.packets
+	useItems := findPacket(pkts, protocol.SM_SENDUSEITEMS)
+	bagItems := findPacket(pkts, protocol.SM_BAGITEMS)
+	check(useItems != nil && countEncodedChunks(useItems.raw) > 0, "persisted equipment delivered after relogin")
+	check(bagItems != nil && countEncodedChunks(bagItems.raw) > 0, "persisted bag items delivered after relogin (%d chunks)", rawChunkCount(bagItems))
+
+	second.client.send(protocol.CM_CLICKNPC, noahNPCID, 0, 0, 0, "")
+	second.client.collect(900 * time.Millisecond)
+	second.client.send(protocol.CM_MERCHANTDLGSELECT, noahNPCID, 0, 0, 0, "@getback")
+	pkts = second.client.collect(1400 * time.Millisecond)
+	storage := findPacket(pkts, protocol.SM_SAVEITEMLIST)
+	check(storage != nil && countEncodedChunks(storage.raw) > 0, "persisted storage items delivered after relogin")
+
+	if failed > 0 {
+		fatal("%d check(s) failed", failed)
+	}
+	fmt.Println("all end-to-end checks passed")
+}
+
+func fatal(format string, args ...interface{}) {
+	fmt.Printf("[ERROR] "+format+"\n", args...)
+	os.Exit(1)
+}
+
+func findEquipItem() (int, string, bool) {
+	data, err := os.ReadFile("envir/StdItem.txt")
+	if err != nil {
+		return 0, "", false
+	}
+	lines := strings.Split(string(data), "\n")
+	for _, line := range lines[1:] {
+		fields := strings.Split(line, ",")
+		if len(fields) < 15 {
+			continue
+		}
+		idx, err1 := strconv.Atoi(strings.TrimSpace(fields[0]))
+		mode, err2 := strconv.Atoi(strings.TrimSpace(fields[2]))
+		need, err3 := strconv.Atoi(strings.TrimSpace(fields[14]))
+		if err1 != nil || err2 != nil || err3 != nil {
+			continue
+		}
+		if idx <= 1 || need > 1 {
+			continue
+		}
+		if mode == 10 || mode == 5 || mode == 6 {
+			return idx, strings.TrimSpace(fields[1]), true
+		}
+	}
+	return 0, "", false
+}
+
+func fullLogin(account, charName string) (*loginState, error) {
+	fmt.Println("--- login gate ---")
+	lg, err := newClient("logingate", loginGateAddr)
+	if err != nil {
+		return nil, fmt.Errorf("connect login gate: %w", err)
+	}
+
+	lg.send(107, 0, 0, 0, 0, "")
+	if findPacket(lg.collect(800*time.Millisecond), protocol.SM_SERVERNAME) == nil {
+		lg.close()
+		return nil, fmt.Errorf("SM_SERVERNAME not received")
+	}
+
+	lg.send(104, 0, 0, 0, 0, "Server1")
+	if findPacket(lg.collect(800*time.Millisecond), protocol.SM_SELECTSERVER_OK) == nil {
+		lg.close()
+		return nil, fmt.Errorf("SM_SELECTSERVER_OK not received")
+	}
+
+	lg.send(2001, 0, 0, 0, 0, account+"/testpass")
+	pkts := lg.collect(2000 * time.Millisecond)
+	if findPacket(pkts, protocol.SM_PASSWD_FAIL) != nil {
+		lg.close()
+		return nil, fmt.Errorf("password rejected")
+	}
+	if findPacket(pkts, protocol.SM_PASSOK_SELECTSERVER) == nil {
+		lg.close()
+		return nil, fmt.Errorf("SM_PASSOK_SELECTSERVER not received")
+	}
+	lg.close()
+
+	fmt.Println("--- selection gate ---")
+	sel, err := newClient("selgate", selGateAddr)
+	if err != nil {
+		return nil, fmt.Errorf("connect sel gate: %w", err)
+	}
+	defer sel.close()
+
+	sel.send(protocol.CM_QUERYCHR, 0, 0, 0, 0, account+"/0")
+	pkts = sel.collect(2000 * time.Millisecond)
+	query := findPacket(pkts, protocol.SM_QUERYCHR)
+	if query == nil {
+		return nil, fmt.Errorf("SM_QUERYCHR not received")
+	}
+
+	if !charListContains(query.raw, charName) {
+		sel.send(protocol.CM_NEWCHR, 0, 0, 0, 0, fmt.Sprintf("%s/%s/0/0/0", account, charName))
+		createPkts := sel.collect(2000 * time.Millisecond)
+		if findPacket(createPkts, protocol.SM_NEWCHR_SUCCESS) == nil {
+			return nil, fmt.Errorf("character creation failed: %v", identList(createPkts))
+		}
+
+		sel.send(protocol.CM_QUERYCHR, 0, 0, 0, 0, account+"/0")
+		pkts = sel.collect(2000 * time.Millisecond)
+		query = findPacket(pkts, protocol.SM_QUERYCHR)
+		if query == nil || !charListContains(query.raw, charName) {
+			return nil, fmt.Errorf("character %s missing after creation", charName)
+		}
+	}
+
+	sel.send(protocol.CM_SELCHR, 0, 0, 0, 0, account+"/"+charName)
+	pkts = sel.collect(4000 * time.Millisecond)
+	if findPacket(pkts, protocol.SM_STARTFAIL) != nil {
+		return nil, fmt.Errorf("SM_STARTFAIL received")
+	}
+	start := findPacket(pkts, protocol.SM_STARTPLAY)
+	if start == nil {
+		return nil, fmt.Errorf("SM_STARTPLAY not received: %v", identList(pkts))
+	}
+
+	fmt.Println("--- run gate ---")
+	rg, err := newClient("rungate", runGateAddr)
+	if err != nil {
+		return nil, fmt.Errorf("connect run gate: %w", err)
+	}
+
+	cert := int32(0)
+	runLogin := fmt.Sprintf("**%s/%s/%d/%d/%d/%d",
+		account, charName,
+		int64(cert)^0x3EB2C5CC, int64(cert)^0x54B163FD,
+		20130126, 0)
+	rg.sendRunLogin(runLogin)
+
+	pkts = rg.collect(4000 * time.Millisecond)
+	if findPacket(pkts, protocol.SM_STARTFAIL) != nil {
+		rg.close()
+		return nil, fmt.Errorf("run login rejected")
+	}
+
+	newMap := findPacket(pkts, protocol.SM_NEWMAP)
+	logon := findPacket(pkts, protocol.SM_LOGON)
+	if newMap == nil || logon == nil {
+		rg.close()
+		return nil, fmt.Errorf("login sequence incomplete: %v", identList(pkts))
+	}
+
+	state := &loginState{
+		client:  rg,
+		account: account,
+		char:    charName,
+		mapName: string(newMap.body),
+		x:       int(logon.param),
+		y:       int(logon.tag),
+		id:      logon.recog,
+		packets: pkts,
+	}
+	if len(logon.body) >= 16 {
+		state.id = int32(binary.LittleEndian.Uint32(logon.body[12:16]))
+	}
+	fmt.Printf("logged in as %s on map %s at (%d,%d) id=%d\n",
+		charName, state.mapName, state.x, state.y, state.id)
+	return state, nil
+}
+
+func runMovementTests(c *client, state *loginState) {
+	fmt.Println("--- movement / action ---")
+
+	offsets := [8][2]int{{0, -1}, {1, -1}, {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}}
+	moved := false
+	for dir, off := range offsets {
+		nx, ny := state.x+off[0], state.y+off[1]
+		c.send(protocol.CM_WALK, makeLong(nx, ny), 0, uint16(dir), 0, "")
+		pkts := c.collect(900 * time.Millisecond)
+		if findPacket(pkts, protocol.SM_MOVEFAIL) != nil {
+			continue
+		}
+		if findPacket(pkts, protocol.SM_WALK) == nil {
+			continue
+		}
+		state.x, state.y = nx, ny
+		moved = true
+		break
+	}
+	check(moved, "CM_WALK moved player to (%d,%d)", state.x, state.y)
+
+	ran := false
+	for dir, off := range offsets {
+		nx, ny := state.x+off[0], state.y+off[1]
+		c.send(protocol.CM_RUN, makeLong(nx, ny), 0, uint16(dir), 0, "")
+		pkts := c.collect(900 * time.Millisecond)
+		if findPacket(pkts, protocol.SM_RUN) == nil {
+			continue
+		}
+		state.x, state.y = nx, ny
+		ran = true
+		break
+	}
+	check(ran, "CM_RUN moved player to (%d,%d)", state.x, state.y)
+
+	c.send(protocol.CM_TURN, makeLong(state.x, state.y), 0, 4, 0, "")
+	check(findPacket(c.collect(900*time.Millisecond), protocol.SM_TURN) != nil, "CM_TURN broadcast SM_TURN")
+
+	c.send(protocol.CM_HIT, makeLong(state.x, state.y), 0, 4, 0, "")
+	check(findPacket(c.collect(900*time.Millisecond), protocol.SM_HIT) != nil, "CM_HIT broadcast SM_HIT")
+
+	c.send(protocol.CM_SITDOWN, makeLong(state.x, state.y), 0, 4, 0, "")
+	check(findPacket(c.collect(900*time.Millisecond), protocol.SM_SITDOWN) != nil, "CM_SITDOWN broadcast SM_SITDOWN")
+
+	c.send(protocol.CM_QUERYUSERNAME, state.id, 0, 0, 0, "")
+	check(findPacket(c.collect(900*time.Millisecond), protocol.SM_USERNAME) != nil, "CM_QUERYUSERNAME returned SM_USERNAME")
+}
+
+func runChatTests(c *client, state *loginState) {
+	fmt.Println("--- chat ---")
+	c.send(protocol.CM_SAY, 0, 0, 0, 0, "probe-chat")
+	check(findPacket(c.collect(900*time.Millisecond), protocol.SM_HEAR) != nil, "CM_SAY broadcast SM_HEAR")
+}
+
+const (
+	noahNPCID = int32(100034)
+	drugName  = "(HP)DrugSmall"
+)
+
+func runDeletedCharTests(account string) {
+	fmt.Println("--- deleted character query / restore ---")
+	const tempName = "DelProbe"
+
+	sel, err := newClient("selgate-deleted", selGateAddr)
+	if err != nil {
+		check(false, "connect selection gate for deleted char test: %v", err)
+		return
+	}
+	defer sel.close()
+
+	sel.send(protocol.CM_NEWCHR, 0, 0, 0, 0, fmt.Sprintf("%s/%s/0/0/0", account, tempName))
+	sel.collect(1300 * time.Millisecond)
+
+	sel.send(protocol.CM_DELCHR, 0, 0, 0, 0, account+"/"+tempName)
+	sel.collect(1300 * time.Millisecond)
+
+	sel.send(protocol.CM_QUERYDELCHR, 0, 0, 0, 0, account)
+	pkts := sel.collect(1600 * time.Millisecond)
+	found := findPacket(pkts, protocol.SM_FINDDELCHR)
+	check(found != nil && found.recog >= 1 && len(found.raw) >= 21,
+		"CM_QUERYDELCHR returned deleted character list")
+
+	sel.send(protocol.CM_RESTORECHR, 0, 0, 0, 0, account+"/"+tempName)
+	pkts = sel.collect(1600 * time.Millisecond)
+	restored := findPacket(pkts, protocol.SM_QUERYCHR)
+	check(restored != nil && charListContains(restored.raw, tempName),
+		"CM_RESTORECHR restored character")
+}
+
+func runMerchantTests(c *client) {
+	fmt.Println("--- merchant / shop / storage ---")
+
+	c.send(protocol.CM_CLICKNPC, noahNPCID, 0, 0, 0, "")
+	pkts := c.collect(1200 * time.Millisecond)
+	check(findPacket(pkts, protocol.SM_MERCHANTSAY) != nil, "CM_CLICKNPC opened Noah dialog")
+
+	c.send(protocol.CM_MERCHANTDLGSELECT, noahNPCID, 0, 0, 0, "@sell")
+	pkts = c.collect(1200 * time.Millisecond)
+	check(findPacket(pkts, protocol.SM_SENDUSERSELL) != nil, "@sell opened sell dialog")
+
+	sold := 0
+	for i := 0; i < 2; i++ {
+		makeIndex, ok := testMakeItem(c, 1)
+		if !ok {
+			break
+		}
+		c.send(protocol.CM_USERSELLITEM, noahNPCID,
+			loWord(makeIndex), hiWord(makeIndex), 0, drugName)
+		if findPacket(c.collect(900*time.Millisecond), protocol.SM_USERSELLITEM_OK) != nil {
+			sold++
+		}
+	}
+	check(sold == 2, "sold %d/2 medicines for gold", sold)
+
+	c.send(protocol.CM_MERCHANTDLGSELECT, noahNPCID, 0, 0, 0, "@buy")
+	pkts = c.collect(1200 * time.Millisecond)
+	goods := findPacket(pkts, protocol.SM_SENDGOODSLIST)
+	check(goods != nil && strings.Contains(string(goods.body), drugName), "@buy delivered goods list with %s", drugName)
+
+	c.send(protocol.CM_USERBUYITEM, noahNPCID, 0, 0, 0, drugName)
+	pkts = c.collect(1300 * time.Millisecond)
+	check(findPacket(pkts, protocol.SM_BUYITEM_SUCCESS) != nil && findPacket(pkts, protocol.SM_ADDITEM) != nil,
+		"CM_USERBUYITEM bought %s", drugName)
+
+	c.send(protocol.CM_MERCHANTDLGSELECT, noahNPCID, 0, 0, 0, "@storage")
+	pkts = c.collect(1100 * time.Millisecond)
+	check(findPacket(pkts, protocol.SM_SENDUSERSTORAGEITEM) != nil, "@storage opened storage dialog")
+
+	storeIndex, ok := testMakeItem(c, 1)
+	if !ok {
+		check(false, "storage test item missing")
+		return
+	}
+	c.send(protocol.CM_USERSTORAGEITEM, noahNPCID, loWord(storeIndex), hiWord(storeIndex), 0, drugName)
+	pkts = c.collect(1200 * time.Millisecond)
+	check(findPacket(pkts, protocol.SM_STORAGE_OK) != nil, "CM_USERSTORAGEITEM stored item")
+
+	c.send(protocol.CM_MERCHANTDLGSELECT, noahNPCID, 0, 0, 0, "@getback")
+	pkts = c.collect(1300 * time.Millisecond)
+	list := findPacket(pkts, protocol.SM_SAVEITEMLIST)
+	check(list != nil && countEncodedChunks(list.raw) > 0, "@getback delivered storage list")
+
+	c.send(protocol.CM_USERTAKEBACKSTORAGEITEM, noahNPCID, loWord(storeIndex), hiWord(storeIndex), 0, drugName)
+	pkts = c.collect(1300 * time.Millisecond)
+	check(findPacket(pkts, protocol.SM_TAKEBACKSTORAGEITEM_OK) != nil, "CM_USERTAKEBACKSTORAGEITEM retrieved item")
+
+	c.send(protocol.CM_MERCHANTDLGSELECT, noahNPCID, 0, 0, 0, "@repair")
+	pkts = c.collect(900 * time.Millisecond)
+	check(findPacket(pkts, protocol.SM_SENDUSERREPAIR) != nil, "@repair opened repair dialog")
+
+	persistIndex, ok := testMakeItem(c, 1)
+	if !ok {
+		check(false, "persistent storage item missing")
+		return
+	}
+	c.send(protocol.CM_USERSTORAGEITEM, noahNPCID, loWord(persistIndex), hiWord(persistIndex), 0, drugName)
+	check(findPacket(c.collect(1100*time.Millisecond), protocol.SM_STORAGE_OK) != nil, "stored item for relogin check")
+}
+
+func loWord(v int32) uint16 {
+	return uint16(uint32(v) & 0xFFFF)
+}
+
+func hiWord(v int32) uint16 {
+	return uint16((uint32(v) >> 16) & 0xFFFF)
+}
+
+func testMakeItem(c *client, itemIndex int) (int32, bool) {
+	c.send(protocol.CM_SAY, 0, 0, 0, 0, fmt.Sprintf("@make %d", itemIndex))
+	pkts := c.collect(1100 * time.Millisecond)
+	add := findPacket(pkts, protocol.SM_ADDITEM)
+	if add == nil || len(add.body) < 145 {
+		return 0, false
+	}
+	makeIndex := int32(binary.LittleEndian.Uint32(add.body[141:145]))
+	return makeIndex, makeIndex != 0
+}
+
+func runEquipTests(c *client, makeIndex int32) {
+	fmt.Println("--- equipment ---")
+	if makeIndex == 0 {
+		check(false, "equipment make index missing")
+		return
+	}
+
+	c.send(protocol.CM_TAKEONITEM, makeIndex, protocol.U_WEAPON, 0, 0, "")
+	pkts := c.collect(1300 * time.Millisecond)
+	check(findPacket(pkts, protocol.SM_TAKEON_OK) != nil, "CM_TAKEONITEM returned SM_TAKEON_OK")
+
+	c.send(protocol.CM_TAKEOFFITEM, makeIndex, protocol.U_WEAPON, 0, 0, "")
+	pkts = c.collect(1300 * time.Millisecond)
+	check(findPacket(pkts, protocol.SM_TAKEOFF_OK) != nil, "CM_TAKEOFFITEM returned SM_TAKEOFF_OK")
+
+	c.send(protocol.CM_TAKEONITEM, makeIndex, protocol.U_WEAPON, 0, 0, "")
+	pkts = c.collect(1300 * time.Millisecond)
+	check(findPacket(pkts, protocol.SM_TAKEON_OK) != nil, "CM_TAKEONITEM re-equipped item")
+}
+
+func runDropPickupTests(c *client, makeIndex int32, state *loginState) {
+	fmt.Println("--- drop / pickup ---")
+	if makeIndex == 0 {
+		check(false, "medicine make index missing")
+		return
+	}
+
+	c.send(protocol.CM_DROPITEM, makeIndex, 0, 0, 0, "")
+	pkts := c.collect(1100 * time.Millisecond)
+	check(findPacket(pkts, protocol.SM_DELITEM) != nil, "CM_DROPITEM returned SM_DELITEM")
+
+	c.send(protocol.CM_PICKUP, 0, uint16(state.x), uint16(state.y), 0, "")
+	pkts = c.collect(1300 * time.Millisecond)
+	check(findPacket(pkts, protocol.SM_ADDITEM) != nil, "CM_PICKUP returned SM_ADDITEM")
+}
+
+func (c *client) collect(quiet time.Duration) []packet {
+	var out []packet
+	for {
+		select {
+		case p, ok := <-c.ch:
+			if !ok {
+				return out
+			}
+			out = append(out, p)
+		case <-time.After(quiet):
+			return out
+		}
+	}
+}
+
+func (c *client) send(ident uint16, recog int32, param, tag, series uint16, body string) {
+	msg := &protocol.TDefaultMessage{
+		Ident:  ident,
+		Recog:  recog,
+		Param:  param,
+		Tag:    tag,
+		Series: series,
+	}
+	payload := protocol.EncodeBuffer(msg.Pack())
+	if body != "" {
+		payload += protocol.EncodeString(body)
+	}
+	c.sendRaw(payload)
+}
+
+func (c *client) sendRunLogin(text string) {
+	c.sendRaw(protocol.EncodeString(text))
+}
+
+func (c *client) sendRaw(encoded string) {
+	c.code++
+	if c.code > 9 {
+		c.code = 1
+	}
+	_, err := c.conn.Write([]byte(fmt.Sprintf("#%d%s!", c.code, encoded)))
+	if err != nil {
+		fmt.Printf("send error on %s: %v\n", c.name, err)
+	}
+}
+
+func (c *client) close() {
+	if c != nil && c.conn != nil {
+		_ = c.conn.Close()
+	}
+}
+
+func newClient(name, addr string) (*client, error) {
+	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	c := &client{
+		name: name,
+		conn: conn,
+		code: 0,
+		ch:   make(chan packet, 256),
+	}
+	go c.readLoop()
+	return c, nil
+}
+
+func (c *client) readLoop() {
+	var pending []byte
+	buf := make([]byte, 16384)
+	for {
+		n, err := c.conn.Read(buf)
+		if n > 0 {
+			pending = append(pending, buf[:n]...)
+			for {
+				idx := bytes.IndexByte(pending, '!')
+				if idx < 0 {
+					break
+				}
+				frame := pending[:idx]
+				pending = pending[idx+1:]
+				if p, ok := parseFrame(frame); ok {
+					select {
+					case c.ch <- p:
+					default:
+					}
+				}
+			}
+		}
+		if err != nil {
+			close(c.ch)
+			return
+		}
+	}
+}
+
+func parseFrame(frame []byte) (packet, bool) {
+	if len(frame) == 0 || frame[0] != '#' {
+		return packet{}, false
+	}
+	data := frame[1:]
+	if len(data) > 0 && data[0] >= '0' && data[0] <= '9' {
+		data = data[1:]
+	}
+	if len(data) < protocol.DEFBLOCKSIZE {
+		return packet{}, false
+	}
+
+	headerBytes, err := protocol.DecodeBuffer(string(data[:protocol.DEFBLOCKSIZE]))
+	if err != nil || len(headerBytes) < protocol.SizeDefaultMessage {
+		return packet{}, false
+	}
+	msg := protocol.UnpackDefaultMessage(headerBytes)
+	if msg == nil {
+		return packet{}, false
+	}
+
+	p := packet{
+		ident:  msg.Ident,
+		recog:  msg.Recog,
+		param:  msg.Param,
+		tag:    msg.Tag,
+		series: msg.Series,
+		raw:    data[protocol.DEFBLOCKSIZE:],
+	}
+	if len(p.raw) > 0 {
+		if body, err := protocol.DecodeBuffer(string(p.raw)); err == nil {
+			p.body = body
+		}
+	}
+	return p, true
+}
+
+func findPacket(pkts []packet, ident uint16) *packet {
+	for i := range pkts {
+		if pkts[i].ident == ident {
+			return &pkts[i]
+		}
+	}
+	return nil
+}
+
+func identList(pkts []packet) string {
+	var sb strings.Builder
+	for _, p := range pkts {
+		if sb.Len() > 0 {
+			sb.WriteString(",")
+		}
+		fmt.Fprintf(&sb, "%d", p.ident)
+	}
+	return sb.String()
+}
+
+func charListContains(raw []byte, name string) bool {
+	if len(raw) == 0 {
+		return false
+	}
+	decoded, err := protocol.DecodeBuffer(string(raw))
+	if err != nil {
+		return false
+	}
+	for _, field := range strings.Split(string(decoded), "/") {
+		if strings.TrimSpace(field) == name {
+			return true
+		}
+	}
+	return false
+}
+
+func rawChunkCount(p *packet) int {
+	if p == nil {
+		return 0
+	}
+	return countEncodedChunks(p.raw)
+}
+
+func countEncodedChunks(raw []byte) int {
+	count := 0
+	for _, part := range strings.Split(string(raw), "/") {
+		if strings.TrimSpace(part) == "" {
+			continue
+		}
+		if _, err := protocol.DecodeBuffer(part); err == nil {
+			count++
+		}
+	}
+	return count
+}
+
+func makeLong(x, y int) int32 {
+	return int32(uint32(uint16(x)) | uint32(uint16(y))<<16)
+}

@@ -347,6 +347,34 @@ func (db *MySQLDB) GetCharactersByAccount(accountID int32) ([]*Character, error)
 	return chars, rows.Err()
 }
 
+func (db *MySQLDB) GetDeletedCharactersByAccount(accountID int32) ([]*Character, error) {
+	rows, err := db.db.Query(`
+		SELECT char_id, account_id, name, job, gender, level, gold,
+			map_name, x, y, hp, mp, exp, hair, clothes, weapon,
+			direction, pk_point, delete_time, create_time, last_login
+		FROM character WHERE account_id = ? AND delete_time IS NOT NULL
+		ORDER BY delete_time DESC`, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var chars []*Character
+	for rows.Next() {
+		char, err := db.scanCharacterRows(rows)
+		if err != nil {
+			return nil, err
+		}
+		chars = append(chars, char)
+	}
+	return chars, rows.Err()
+}
+
+func (db *MySQLDB) RestoreCharacter(charID int32) error {
+	_, err := db.db.Exec("UPDATE character SET delete_time = NULL WHERE char_id = ?", charID)
+	return err
+}
+
 func (db *MySQLDB) scanCharacter(row *sql.Row) (*Character, error) {
 	char := &Character{}
 	var deleteTime, createTime, lastLogin sql.NullTime
@@ -923,6 +951,34 @@ func (db *SQLiteDB) GetCharactersByAccount(accountID int32) ([]*Character, error
 	return chars, rows.Err()
 }
 
+func (db *SQLiteDB) GetDeletedCharactersByAccount(accountID int32) ([]*Character, error) {
+	rows, err := db.db.Query(`
+		SELECT char_id, account_id, name, job, gender, level, gold,
+			map_name, x, y, hp, mp, exp, hair, clothes, weapon,
+			direction, pk_point, delete_time, create_time, last_login
+		FROM character WHERE account_id = ? AND delete_time IS NOT NULL
+		ORDER BY delete_time DESC`, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var chars []*Character
+	for rows.Next() {
+		char, err := db.scanCharacterRows(rows)
+		if err != nil {
+			return nil, err
+		}
+		chars = append(chars, char)
+	}
+	return chars, rows.Err()
+}
+
+func (db *SQLiteDB) RestoreCharacter(charID int32) error {
+	_, err := db.db.Exec("UPDATE character SET delete_time = NULL WHERE char_id = ?", charID)
+	return err
+}
+
 func (db *SQLiteDB) scanCharacter(row *sql.Row) (*Character, error) {
 	char := &Character{}
 	var deleteTime, createTime, lastLogin sql.NullString
@@ -940,7 +996,7 @@ func (db *SQLiteDB) scanCharacter(row *sql.Row) (*Character, error) {
 	if err != nil {
 		return nil, err
 	}
-
+	applySQLiteTimes(char, deleteTime, createTime, lastLogin)
 	return char, nil
 }
 
@@ -958,8 +1014,37 @@ func (db *SQLiteDB) scanCharacterRows(rows *sql.Rows) (*Character, error) {
 	if err != nil {
 		return nil, err
 	}
-
+	applySQLiteTimes(char, deleteTime, createTime, lastLogin)
 	return char, nil
+}
+
+func applySQLiteTimes(char *Character, deleteTime, createTime, lastLogin sql.NullString) {
+	if char == nil {
+		return
+	}
+	if deleteTime.Valid {
+		char.DeleteTime = parseSQLiteTime(deleteTime.String)
+	}
+	if createTime.Valid {
+		char.CreateTime = parseSQLiteTime(createTime.String)
+	}
+	if lastLogin.Valid {
+		char.LastLogin = parseSQLiteTime(lastLogin.String)
+	}
+}
+
+func parseSQLiteTime(value string) time.Time {
+	layouts := []string{
+		"2006-01-02 15:04:05",
+		time.RFC3339,
+		"2006-01-02T15:04:05Z",
+	}
+	for _, layout := range layouts {
+		if t, err := time.Parse(layout, value); err == nil {
+			return t
+		}
+	}
+	return time.Time{}
 }
 
 func (db *SQLiteDB) UpdateCharacter(char *Character) error {
@@ -1211,7 +1296,7 @@ func (db *MemoryDB) GetCharactersByAccount(accountID int32) ([]*Character, error
 
 	var result []*Character
 	for _, ch := range db.characters {
-		if ch.AccountID == accountID {
+		if ch.AccountID == accountID && ch.DeleteTime.IsZero() {
 			result = append(result, ch)
 		}
 	}
@@ -1231,9 +1316,31 @@ func (db *MemoryDB) DeleteCharacter(charID int32) error {
 	defer db.mu.Unlock()
 
 	if ch, exists := db.characters[charID]; exists {
-		delete(db.charByName, ch.Name)
+		ch.DeleteTime = time.Now()
 	}
-	delete(db.characters, charID)
+	return nil
+}
+
+func (db *MemoryDB) GetDeletedCharactersByAccount(accountID int32) ([]*Character, error) {
+	db.mu.RLock()
+	defer db.mu.RUnlock()
+
+	var result []*Character
+	for _, ch := range db.characters {
+		if ch.AccountID == accountID && !ch.DeleteTime.IsZero() {
+			result = append(result, ch)
+		}
+	}
+	return result, nil
+}
+
+func (db *MemoryDB) RestoreCharacter(charID int32) error {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+
+	if ch, exists := db.characters[charID]; exists {
+		ch.DeleteTime = time.Time{}
+	}
 	return nil
 }
 

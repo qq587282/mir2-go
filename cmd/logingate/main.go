@@ -99,13 +99,26 @@ func readFromLoginSrv() {
 	leftover := ""
 	for {
 		if loginSrvConn == nil {
-			break
+			time.Sleep(time.Second)
+			continue
 		}
-		loginSrvConn.SetReadDeadline(time.Now().Add(30 * time.Second))
 		n, err := loginSrvConn.Read(buf)
 		if err != nil {
 			writeLog("LoginSrv read error: " + err.Error())
-			break
+			_ = loginSrvConn.Close()
+			loginSrvConn = nil
+			for loginSrvConn == nil {
+				time.Sleep(time.Second)
+				addr := fmt.Sprintf("127.0.0.1:%d", cfg.LoginSrv.Port)
+				conn, dialErr := net.Dial("tcp", addr)
+				if dialErr != nil {
+					writeLog("Reconnect LoginSrv failed: " + dialErr.Error())
+					continue
+				}
+				loginSrvConn = conn
+				writeLog("Reconnected to LoginSrv")
+			}
+			continue
 		}
 
 		leftover += string(buf[:n])
@@ -197,9 +210,12 @@ func handleClient(conn net.Conn) {
 	leftover := ""
 
 	for {
-		conn.SetReadDeadline(time.Now().Add(30 * time.Second))
+		conn.SetReadDeadline(time.Time{})
 		n, err := conn.Read(buf)
 		if err != nil {
+			if ne, ok := err.(net.Error); ok && ne.Timeout() {
+				continue
+			}
 			writeLog(fmt.Sprintf("Client %d disconnected: %v", sessionIdx, err))
 			break
 		}

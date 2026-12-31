@@ -30,6 +30,12 @@ func TestMonsterTemplateLookup(t *testing.T) {
 	}
 }
 
+func TestGetActorByIDUnknownReturnsNil(t *testing.T) {
+	if got := GetActorByID(1 << 30); got != nil {
+		t.Fatalf("expected nil actor for unknown id, got %T", got)
+	}
+}
+
 func TestMonsterFeature(t *testing.T) {
 	mon := NewMonsterFromTemplate("鸡")
 	if mon == nil {

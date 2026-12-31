@@ -119,9 +119,12 @@ func handleClient(conn net.Conn) {
 	leftover := ""
 
 	for {
-		conn.SetReadDeadline(time.Now().Add(30 * time.Second))
+		conn.SetReadDeadline(time.Time{})
 		n, err := conn.Read(buf)
 		if err != nil {
+			if ne, ok := err.(net.Error); ok && ne.Timeout() {
+				continue
+			}
 			logger.Info("Client disconnected:", zap.Error(err))
 			break
 		}
@@ -415,9 +418,12 @@ func handleM2ServerMessages() {
 		if m2Conn == nil {
 			return
 		}
-		m2Conn.SetReadDeadline(time.Now().Add(30 * time.Second))
+		m2Conn.SetReadDeadline(time.Time{})
 		n, err := m2Conn.Read(buf)
 		if err != nil {
+			if ne, ok := err.(net.Error); ok && ne.Timeout() {
+				continue
+			}
 			logger.Warn("M2Server connection lost, reconnecting", zap.Error(err))
 			m2Conn = nil
 			go connectToM2Server()

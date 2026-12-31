@@ -52,6 +52,12 @@ type Character struct {
 	LoginStatus int
 }
 
+// DeletedCharacterDB 是可选项：支持已删除角色的查询与恢复（源码 SelectClient.pas）。
+type DeletedCharacterDB interface {
+	GetDeletedCharactersByAccount(accountID int32) ([]*Character, error)
+	RestoreCharacter(charID int32) error
+}
+
 type TAccountDB struct {
 	Accounts map[string]*Account
 	ByID     map[int32]*Account

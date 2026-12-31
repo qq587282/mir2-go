@@ -15,6 +15,7 @@ func newPersistPlayer(t *testing.T) *actor.Player {
 	t.Helper()
 
 	p := actor.NewPlayer(8101, "persisted")
+	p.CharID = p.ID
 	p.Level = 12
 	p.Ability.Level = 12
 	p.Ability.Exp = 3456
@@ -65,6 +66,7 @@ func TestPlayerSnapshotRoundTrip(t *testing.T) {
 	}
 
 	dst := actor.NewPlayer(8102, "restored")
+	dst.CharID = src.CharID
 	applyPlayerSnapshot(dst, snap)
 
 	if dst.Level != 12 || dst.Ability.Exp != 3456 || dst.Gold != 7890 {
@@ -86,7 +88,7 @@ func TestPlayerSnapshotRoundTrip(t *testing.T) {
 		t.Fatalf("magics not restored: %+v", dst.MagicList)
 	}
 
-	storage := actor.DefaultStorageManager.GetStorage(dst.ID)
+	storage := actor.DefaultStorageManager.GetStorage(dst.CharID)
 	if storage == nil || storage.GetItemCount() != 1 || storage.GetGold() != 1234 {
 		t.Fatalf("storage not restored: %+v", storage)
 	}

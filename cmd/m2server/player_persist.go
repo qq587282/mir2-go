@@ -140,7 +140,7 @@ func buildPlayerSnapshot(player *actor.Player) *playerSnapshot {
 		snap.Magics = append(snap.Magics, magicSnapshot{MagIdx: m.MagIdx, Level: m.Level, Key: m.Key})
 	}
 
-	if storage := actor.DefaultStorageManager.GetStorage(player.ID); storage != nil {
+	if storage := actor.DefaultStorageManager.GetStorage(player.CharID); storage != nil {
 		for _, it := range storage.GetAllItems() {
 			snap.Storage = append(snap.Storage, toItemSnapshot(it))
 		}
@@ -212,8 +212,9 @@ func applyPlayerSnapshot(player *actor.Player, snap *playerSnapshot) {
 		})
 	}
 
+	actor.DefaultStorageManager.DeleteStorage(player.CharID)
 	if len(snap.Storage) > 0 || snap.StorageGold > 0 {
-		storage := actor.DefaultStorageManager.CreateStorage(player.ID)
+		storage := actor.DefaultStorageManager.CreateStorage(player.CharID)
 		for _, s := range snap.Storage {
 			if it := fromItemSnapshot(s); it != nil {
 				storage.AddItem(it)

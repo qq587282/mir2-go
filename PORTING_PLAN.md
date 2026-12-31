@@ -875,7 +875,18 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
 - `SM_OPENITEMBOX_FAIL` Recog 错误码、`SM_GETSELBOXITEMNUM` Recog 格子索引
 - 新增 `action_protocol_test.go` 回归测试
 
-## 50. 后续任务（按优先级）
+## 50. 实机联调与稳定性修复（已完成）
+
+- 新增 `cmd/e2e_probe` 五进程官方封包回归工具，覆盖登录、动作、聊天、商店、仓库、装备、掉落/拾取、删除/恢复角色与重连持久化
+- `CM_SAY` 入站 body 统一按 `EncodeString` 解码，聊天与 `@make/@drop/@shop` 等命令恢复
+- 商人标签在脚本执行后继续处理：`@buy/@sell/@storage/@bigstorage/@getback/@biggetback/@repair`
+- 仓库按 `CharID` 读写并纳入登录快照；`player persist` 恢复前清理旧仓库，避免重复
+- 角色软删除：`CM_QUERYDELCHR` → `SM_FINDDELCHR`，`CM_RESTORECHR` → `SM_QUERYCHR`；`DeletedCharacterDB` 接口由内存/MySQL/SQLite 实现
+- 修复 LoginGate/LoginSrv 空闲 30 秒断线、LoginGate 与 LoginSrv 连接自动重连
+- 修复 GateSession 写超时只设置一次导致 30 秒后断连的问题（每次写前重置）
+- 修复 `GetActorByID` 返回 typed-nil 导致怪物 AI panic
+
+## 51. 后续任务（按优先级）
 
 ### P0 协议与基础数据
 

@@ -504,6 +504,10 @@ func handleMessage(sess *network.GateSession, ident, param, tag, series uint16, 
 		handleNewChar(sess, sd, body)
 	case protocol.CM_DELCHR:
 		handleDelChar(sess, sd, body)
+	case protocol.CM_QUERYDELCHR:
+		handleQueryDelChar(sess, sd, body)
+	case protocol.CM_RESTORECHR:
+		handleRestoreChar(sess, sd, body)
 	case protocol.CM_SELCHR:
 		handleSelChar(sess, sd, body)
 	case protocol.CM_TURN:
@@ -536,7 +540,7 @@ func handleMessage(sess *network.GateSession, ident, param, tag, series uint16, 
 	case protocol.CM_SPELL:
 		handleSpell(sess, sd, param, tag, series, recog)
 	case protocol.CM_SAY:
-		handleSay(sess, sd, string(body))
+		handleSay(sess, sd, decodeClientText(body))
 	case protocol.CM_PICKUP:
 		handlePickUp(sess, sd, param, tag)
 	case protocol.CM_TAKEONITEM:
@@ -934,6 +938,127 @@ func handleDelChar(sess *network.GateSession, sd *SessionData, body []byte) {
 	sendMessage(sess, protocol.SM_DELCHR_FAIL, 0, 0, 0, 0)
 }
 
+func encodeDisabledChar(ch *db.Character) []byte {
+	buf := make([]byte, 21)
+	if ch == nil {
+		return buf
+	}
+	name := []byte(ch.Name)
+	if len(name) > 14 {
+		name = name[:14]
+	}
+	buf[0] = byte(len(name))
+	copy(buf[1:15], name)
+	binary.LittleEndian.PutUint32(buf[15:19], uint32(ch.Level))
+	buf[19] = byte(ch.Job)
+	buf[20] = byte(ch.Gender)
+	return buf
+}
+
+func handleQueryDelChar(sess *network.GateSession, sd *SessionData, body []byte) {
+	account := accountFromBody(body)
+	if account == "" && sd != nil {
+		account = sd.Account
+	}
+	if account == "" {
+		sendMessage(sess, protocol.SM_FINDDELCHR_FAIL, 0, 0, 0, 0)
+		return
+	}
+
+	deletedDB, ok := database.(db.DeletedCharacterDB)
+	if database == nil || !ok {
+		sendMessage(sess, protocol.SM_FINDDELCHR_FAIL, 0, 0, 0, 0)
+		return
+	}
+	acc := ensureAccount(account)
+	if acc == nil {
+		sendMessage(sess, protocol.SM_FINDDELCHR_FAIL, 0, 0, 0, 0)
+		return
+	}
+
+	chars, err := deletedDB.GetDeletedCharactersByAccount(acc.AccountID)
+	if err != nil {
+		sendMessage(sess, protocol.SM_FINDDELCHR_FAIL, 0, 0, 0, 0)
+		return
+	}
+
+	var data []byte
+	count := 0
+	for _, ch := range chars {
+		if ch == nil || count >= 10 {
+			continue
+		}
+		data = append(data, encodeDisabledChar(ch)...)
+		data = append(data, '/')
+		count++
+	}
+
+	msg := &protocol.TDefaultMessage{
+		Ident: protocol.SM_FINDDELCHR,
+		Recog: int32(count),
+		Tag:   1,
+	}
+	packet := append(msg.Pack(), data...)
+	sess.Send(network.EncodePacket(packet))
+}
+
+func handleRestoreChar(sess *network.GateSession, sd *SessionData, body []byte) {
+	if sd == nil {
+		sendMessage(sess, protocol.SM_FINDDELCHR_FAIL, 0, 0, 0, 0)
+		return
+	}
+	account := accountFromBody(body)
+	if account == "" {
+		account = sd.Account
+	}
+	name := parseCharName(body)
+	if account == "" || name == "" {
+		sendMessage(sess, protocol.SM_FINDDELCHR_FAIL, 0, 0, 0, 0)
+		return
+	}
+
+	deletedDB, ok := database.(db.DeletedCharacterDB)
+	if database == nil || !ok {
+		sendMessage(sess, protocol.SM_FINDDELCHR_FAIL, 0, 0, 0, 0)
+		return
+	}
+	acc := ensureAccount(account)
+	if acc == nil {
+		sendMessage(sess, protocol.SM_FINDDELCHR_FAIL, 0, 0, 0, 0)
+		return
+	}
+
+	active, _ := database.GetCharactersByAccount(acc.AccountID)
+	if len(active) >= 5 {
+		sendMessage(sess, protocol.SM_FINDDELCHR_FAIL, 0, 0, 0, 0)
+		return
+	}
+
+	deleted, err := deletedDB.GetDeletedCharactersByAccount(acc.AccountID)
+	if err != nil {
+		sendMessage(sess, protocol.SM_FINDDELCHR_FAIL, 0, 0, 0, 0)
+		return
+	}
+	var target *db.Character
+	for _, ch := range deleted {
+		if ch != nil && strings.EqualFold(ch.Name, name) {
+			target = ch
+			break
+		}
+	}
+	if target == nil {
+		sendMessage(sess, protocol.SM_FINDDELCHR_FAIL, 0, 0, 0, 0)
+		return
+	}
+	if err = deletedDB.RestoreCharacter(target.CharID); err != nil {
+		sendMessage(sess, protocol.SM_FINDDELCHR_FAIL, 0, 0, 0, 0)
+		return
+	}
+
+	characters, _ := database.GetCharactersByAccount(acc.AccountID)
+	sendCharList(sess, characters)
+}
+
 func handleSelChar(sess *network.GateSession, sd *SessionData, body []byte) {
 	if sess == nil || sd == nil {
 		if sess != nil {
@@ -948,7 +1073,7 @@ func handleSelChar(sess *network.GateSession, sd *SessionData, body []byte) {
 	}
 	if database != nil {
 		ch, err := database.GetCharacterByName(name)
-		if err != nil || ch == nil {
+		if err != nil || ch == nil || !ch.DeleteTime.IsZero() {
 			sendMessage(sess, protocol.SM_STARTFAIL, 0, 0, 0, 0)
 			return
 		}
@@ -978,6 +1103,7 @@ func startPlayerSession(sess *network.GateSession, sd *SessionData, char *db.Cha
 	}
 
 	player := actor.NewPlayer(0, char.Name)
+	player.CharID = char.CharID
 	player.Job = actor.Job(char.Job)
 	player.Gender = actor.Gender(char.Gender)
 	player.Level = char.Level
@@ -1069,7 +1195,7 @@ func handleRunLogin(sess *network.GateSession, sd *SessionData, raw string) {
 	var char *db.Character
 	if database != nil {
 		ch, err := database.GetCharacterByName(charName)
-		if err != nil || ch == nil {
+		if err != nil || ch == nil || !ch.DeleteTime.IsZero() {
 			logger.Warn("RunLogin character not found", zap.String("char", charName))
 			sendMessage(sess, protocol.SM_STARTFAIL, 0, 0, 0, 0)
 			return
@@ -1537,17 +1663,30 @@ func handleMerchantDlgSelect(sess *network.GateSession, sd *SessionData, npcID i
 		return
 	}
 
-	if continueNPCScript(sess, sd, sel) {
-		return
+	scriptHandled := continueNPCScript(sess, sd, sel)
+
+	label := strings.TrimSpace(strings.SplitN(sel, "\r", 2)[0])
+	if sd.NPC != nil {
+		npcID = sd.NPC.ID
 	}
 
 	switch {
-	case strings.Contains(sel, "@buy"):
+	case strings.EqualFold(label, "@buy"):
 		sendGoodsList(sess, sd)
-	case strings.Contains(sel, "@sell"):
+	case strings.EqualFold(label, "@sell"):
+		sendUserSellList(sess, sd)
+	case strings.EqualFold(label, "@storage"), strings.EqualFold(label, "@bigstorage"):
+		sendMessage(sess, protocol.SM_SENDUSERSTORAGEITEM, 0, 0, 0, npcID)
+	case strings.EqualFold(label, "@getback"), strings.EqualFold(label, "@biggetback"):
+		sendStorageList(sess, sd, npcID)
+	case strings.EqualFold(label, "@repair"), strings.EqualFold(label, "@s_repair"):
+		sendMessage(sess, protocol.SM_SENDUSERREPAIR, 0, 0, 0, npcID)
+	case strings.EqualFold(label, "@prices"):
 		sendUserSellList(sess, sd)
 	default:
-		logger.Debug("Unknown merchant selection", zap.String("sel", sel))
+		if !scriptHandled {
+			logger.Debug("Unknown merchant selection", zap.String("sel", sel))
+		}
 	}
 }
 
@@ -1937,6 +2076,41 @@ func sendUserSellList(sess *network.GateSession, sd *SessionData) {
 		npcID = sd.NPC.ID
 	}
 	sendMessage(sess, protocol.SM_SENDUSERSELL, 0, 0, 0, npcID)
+}
+
+func sendStorageList(sess *network.GateSession, sd *SessionData, npcID int32) {
+	if sess == nil || sd == nil || sd.Player == nil {
+		return
+	}
+
+	var items []*actor.TItem
+	if storage := actor.DefaultStorageManager.GetStorage(sd.Player.CharID); storage != nil {
+		items = storage.GetAllItems()
+	}
+
+	var sb strings.Builder
+	for _, it := range items {
+		if it == nil {
+			continue
+		}
+		attr := item.GetItemByIndex(int(it.Index))
+		if attr == nil {
+			continue
+		}
+		std := itemAttrToStdItemWith(attr, it)
+		clientItem := protocol.NewClientItem(std, it.MakeIndex, it.Dura, it.DuraMax)
+		sb.WriteString(protocol.EncodeBuffer(clientItem.Pack()))
+		sb.WriteByte('/')
+	}
+
+	msg := &protocol.TDefaultMessage{
+		Ident:  protocol.SM_SAVEITEMLIST,
+		Recog:  npcID,
+		Param:  0,
+		Series: uint16(len(items)),
+	}
+	data := append(msg.Pack(), []byte(sb.String())...)
+	sess.Send(network.EncodePacket(data))
 }
 
 func sendMessage(sess *network.GateSession, ident uint16, param, tag, series uint16, recog int32) {

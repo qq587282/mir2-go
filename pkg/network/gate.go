@@ -143,7 +143,6 @@ func (g *GateServer) sessionLoop(sess *GateSession) {
 
 	conn := sess.Conn
 	conn.SetReadDeadline(time.Now().Add(time.Minute * 30))
-	conn.SetWriteDeadline(time.Now().Add(time.Second * 30))
 
 	go sess.sendLoop()
 
@@ -260,6 +259,7 @@ func (s *GateSession) sendLoop() {
 
 	for data := range s.SendChan {
 		s.SendMutex.Lock()
+		s.Conn.SetWriteDeadline(time.Now().Add(30 * time.Second))
 		_, err := s.Conn.Write(data)
 		s.SendMutex.Unlock()
 

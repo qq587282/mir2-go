@@ -1330,6 +1330,20 @@ mklink /J D:\code\mir2-go\maps "G:\...\Mir200\Map"
 - **宝箱**：`SM_OPENITEMBOX_FAIL` 的 `Recog` 为错误码；`SM_GETSELBOXITEMNUM` 的 `Recog` 为格子索引
 - **新增动作协议回归测试**：`action_protocol_test.go` 验证 `Recog=XY + Tag=dir` 的行走/转身/攻击解析与广播
 
+## 实机联调与稳定性修复 (2026-12-31)
+
+新增 `cmd/e2e_probe`：按官方客户端封包格式走完整五进程链路，并覆盖登录后玩法：
+
+- **登录链**：`LoginGate → LoginSrv → SelGate → RunGate → M2Server`，角色查询/创建/选择、RunLogin、登录序列、重连持久化
+- **动作**：`CM_WALK/CM_RUN/CM_TURN/CM_HIT/CM_SITDOWN/CM_QUERYUSERNAME`
+- **聊天**：`CM_SAY` body 统一 `EncodeString` 解码，普通聊天与 `@make` 等测试命令恢复正常
+- **商店/仓库**：真实 NPC（Noah `4Tdu`）对话、`@sell/@buy/@storage/@getback/@repair` 标签在脚本执行后继续触发对应窗口；商品列表、购买、出售、仓库存取
+- **仓库持久化**：仓库以角色 `CharID` 为键（修复所有角色共用 `ID=0` 的问题），登录快照保存/恢复仓库物品与金币
+- **装备/掉落/拾取**：穿脱、掉落、拾取均走真实客户端封包
+- **删除角色**：`CM_QUERYDELCHR/CM_RESTORECHR` + `SM_FINDDELCHR*`，角色软删除与恢复（内存/MySQL/SQLite）
+- **网关稳定性**：LoginGate/LoginSrv 不再因 30 秒空闲断开，LoginGate 与 LoginSrv 连接可自动重连；GateSession 每次写包前重置写超时（修复登录/游戏 30 秒后连接被关闭）
+- **安全性**：`GetActorByID` 不再把 nil 怪物包装成非 nil 接口，修复怪物 AI 空指针崩溃
+
 ## 许可证
 
 MIT License - 详见 [LICENSE](LICENSE) 文件
