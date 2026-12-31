@@ -323,31 +323,17 @@ func handleBuySellOffItem(sess *network.GateSession, sd *SessionData, ident uint
 
 func handleQuerySellOffDetail(sess *network.GateSession, sd *SessionData, itemName string, npcID uint16, page int) {
 	player := sd.Player
-	list, _ := getSellEngine().ListByItemName(itemName, page)
+	list, pages := getSellEngine().ListByItemName(itemName, page)
 
-	var sb strings.Builder
-	for _, info := range list {
-		attr := item.GetItemByIndex(int(info.UserItem.Index))
-		if attr == nil {
-			continue
-		}
-
-		std := item.MakeStdItem(attr, info.UserItem)
-		price := info.SellGold
-		if info.CharName == player.Name {
-			price = -price
-		}
-		std.Price = price
-		std.AddValue = info.UserItem.AddValue
-		std.AddPoint = info.UserItem.AddPoint
-		std.MaxDate = info.UserItem.MaxDate
-
-		clientItem := protocol.NewClientItem(std, info.UserItem.MakeIndex, info.UserItem.Dura, info.UserItem.DuraMax)
-		sb.WriteString(protocol.EncodeBuffer(clientItem.Pack()))
-		sb.WriteByte('/')
+	data := encodeTextBody(string(buildSellItemList(list, player.Name)))
+	msg := &protocol.TDefaultMessage{
+		Ident: protocol.SM_SENDSELLOFFGOODSLIST,
+		Recog: int32(market.ListTypeSearch),
+		Param: uint16(page),
+		Tag:   uint16(pages),
 	}
-
-	sendPacketWithSeries(sess, protocol.CM_SENDSELLOFFITEMLIST, 0, npcID, uint16(len(list)), []byte(sb.String()))
+	packet := append(msg.Pack(), data...)
+	sess.Send(network.EncodePacket(packet))
 }
 
 func sendBuySellOffResult(sess *network.GateSession, code int32) {

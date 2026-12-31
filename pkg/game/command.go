@@ -77,7 +77,7 @@ func (cm *CommandManager) Execute(player *actor.Player, cmdStr string) bool {
 		return false
 	}
 
-	if player.Permission < cmd.MinPerm || player.Permission > cmd.MaxPerm {
+	if player.Permission < cmd.MinPerm {
 		player.SendMessage("权限不足")
 		return false
 	}

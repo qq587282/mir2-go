@@ -142,7 +142,7 @@ func main() {
 
 	event.InitEventManager()
 
-	PlayerMgr = actor.NewPlayerManager()
+	PlayerMgr = actor.GetPlayerManager()
 	NpcMgr = npc.NewNPCManager()
 	initDefaultNPCs()
 	loadNpcs()
@@ -651,6 +651,8 @@ func handleMessage(sess *network.GateSession, ident, param, tag, series uint16, 
 		handleWantMiniMap(sess, sd)
 	case protocol.CM_OPENITEMBOX:
 		handleOpenItemBox(sess, sd, recog, body)
+	case protocol.CM_SENDUPGRADEITEM:
+		handleUpgradeItem(sess, sd, body)
 	case protocol.CM_GETSELBOXITEMNUM:
 		handleGetSelBoxItemNum(sess, sd)
 	case protocol.CM_GETSELBOXITEM:

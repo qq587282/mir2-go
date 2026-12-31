@@ -1344,6 +1344,17 @@ mklink /J D:\code\mir2-go\maps "G:\...\Mir200\Map"
 - **网关稳定性**：LoginGate/LoginSrv 不再因 30 秒空闲断开，LoginGate 与 LoginSrv 连接可自动重连；GateSession 每次写包前重置写超时（修复登录/游戏 30 秒后连接被关闭）
 - **安全性**：`GetActorByID` 不再把 nil 怪物包装成非 nil 接口，修复怪物 AI 空指针崩溃
 
+## 账号/技能/升级与多客户端联调 (2026-12-31)
+
+- **账号管理**：`LoginSrv` 新增 `CM_ADDNEWUSER/CM_CHANGEPASSWORD/CM_UPDATEUSER` 与 `SM_NEWID_*`/`SM_CHGPASSWD_*`/`SM_UPDATEID_*`，按官方 `TUserEntry`（174 字节短字符串布局）解析
+- **软删除角色**：`CM_QUERYDELCHR` → `SM_FINDDELCHR`（21 字节 `TDisabledChar`），`CM_RESTORECHR` → 恢复后 `SM_QUERYCHR`；内存/MySQL/SQLite 统一支持
+- **技能**：技能书（StdMode 4）学习 `SM_ADDMAGIC`，`CM_SPELL` 施法广播 `SM_SPELL`；e2e 已验证战士学到凌越剑法并施法
+- **物品升级**：`CM_SENDUPGRADEITEM` 按源码 55/56 材料规则处理成功、降级、销毁，读取 `!Setup.txt` 的 `ItemMaxStarCount`
+- **寄售详情**：`CM_SENDQUERYSELLOFFITEM` 返回 `SM_SENDSELLOFFGOODSLIST`（20008）与 `TClientSellItem`
+- **在线玩家索引修复**：M2Server 改用 `actor.GetPlayerManager()`，修复 `actor.FindPlayerByName` 查不到在线玩家导致交易/组队/决斗/召唤全部失败的问题
+- **GM 权限**：命令只校验最低权限，管理员（10）可正常使用 `@Move/@PositionMove/@Recall` 等
+- **多客户端 e2e**：交易（菜单/加物品/双方确认/到账）、组队（创建/移除）、决斗（菜单/取消）通过真实双连接验证
+
 ## 许可证
 
 MIT License - 详见 [LICENSE](LICENSE) 文件

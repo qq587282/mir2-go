@@ -67,6 +67,8 @@ func main() {
 		fmt.Printf("using equipment index %d (%s)\n", weaponIdx, name)
 	}
 
+	runAccountTests()
+
 	first, err := fullLogin(account, charName)
 	if err != nil {
 		fatal("login failed: %v", err)
@@ -93,9 +95,13 @@ func main() {
 		}
 	}
 
+	runSkillTests(first.client, first)
+
 	if medOK {
 		runDropPickupTests(first.client, medMake, first)
 	}
+
+	runMultiClientTests(account, first)
 
 	fmt.Println("--- reconnect to verify persistence ---")
 	first.client.close()
@@ -156,6 +162,51 @@ func findEquipItem() (int, string, bool) {
 		}
 	}
 	return 0, "", false
+}
+
+func runAccountTests() {
+	fmt.Println("--- account create / password change ---")
+
+	c, err := newClient("logingate-account", loginGateAddr)
+	if err != nil {
+		check(false, "connect login gate for account test: %v", err)
+		return
+	}
+	defer c.close()
+
+	account := fmt.Sprintf("probe%d", time.Now().UnixNano()%100000000)
+	raw := make([]byte, 174)
+	putProbeShortString(raw, 0, 31, account)
+	putProbeShortString(raw, 31, 17, "secret")
+	putProbeShortString(raw, 48, 21, "Probe Account")
+	putProbeShortString(raw, 133, 41, "probe@example.com")
+
+	c.send(protocol.CM_ADDNEWUSER, 0, 0, 0, 0, string(raw))
+	check(findPacket(c.collect(1200*time.Millisecond), protocol.SM_NEWID_SUCCESS) != nil,
+		"CM_ADDNEWUSER created account")
+
+	c.send(protocol.CM_CHANGEPASSWORD, 0, 0, 0, 0, account+"\tsecret\tnewsecret")
+	check(findPacket(c.collect(1200*time.Millisecond), protocol.SM_CHGPASSWD_SUCCESS) != nil,
+		"CM_CHANGEPASSWORD changed password")
+
+	c.send(107, 0, 0, 0, 0, "")
+	c.collect(1200 * time.Millisecond)
+	c.send(104, 0, 0, 0, 0, "Server1")
+	c.collect(1200 * time.Millisecond)
+	c.send(2001, 0, 0, 0, 0, account+"/newsecret")
+	check(findPacket(c.collect(1600*time.Millisecond), protocol.SM_PASSOK_SELECTSERVER) != nil,
+		"login with updated password")
+}
+
+func putProbeShortString(buf []byte, offset, size int, value string) {
+	if offset < 0 || offset+size > len(buf) {
+		return
+	}
+	if len(value) > size-1 {
+		value = value[:size-1]
+	}
+	buf[offset] = byte(len(value))
+	copy(buf[offset+1:offset+1+len(value)], value)
 }
 
 func fullLogin(account, charName string) (*loginState, error) {
@@ -361,6 +412,90 @@ func runDeletedCharTests(account string) {
 		"CM_RESTORECHR restored character")
 }
 
+func bagHasMakeIndex(c *client, makeIndex int32) bool {
+	c.send(protocol.CM_QUERYBAGITEMS, 0, 0, 0, 0, "")
+	for _, p := range c.collect(1600 * time.Millisecond) {
+		if p.ident != protocol.SM_BAGITEMS {
+			continue
+		}
+		for _, part := range strings.Split(string(p.raw), "/") {
+			if strings.TrimSpace(part) == "" {
+				continue
+			}
+			raw, err := protocol.DecodeBuffer(part)
+			if err != nil || len(raw) < 145 {
+				continue
+			}
+			if int32(binary.LittleEndian.Uint32(raw[141:145])) == makeIndex {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func runMultiClientTests(account string, first *loginState) {
+	fmt.Println("--- multi-client trade / group / duel ---")
+
+	second, err := fullLogin(account, "TradeProbe")
+	if err != nil {
+		check(false, "second client login failed: %v", err)
+		return
+	}
+	defer second.client.close()
+
+	makeIndex, ok := testMakeItem(first.client, 1)
+	if !ok {
+		check(false, "trade item missing")
+		return
+	}
+
+	first.client.send(protocol.CM_SAY, 0, 0, 0, 0, "@Recall "+second.char)
+	first.client.collect(900 * time.Millisecond)
+	second.client.collect(900 * time.Millisecond)
+
+	first.client.send(protocol.CM_DEALTRY, 0, 0, 0, 0, second.char)
+	pktsA := first.client.collect(1400 * time.Millisecond)
+	pktsB := second.client.collect(1400 * time.Millisecond)
+	check(findPacket(pktsA, protocol.SM_DEALMENU) != nil, "trade request opened deal menu for initiator")
+	check(findPacket(pktsB, protocol.SM_DEALMENU) != nil, "trade request opened deal menu for partner")
+
+	first.client.send(protocol.CM_DEALADDITEM, makeIndex, 0, 0, 0, drugName)
+	pktsA = first.client.collect(1400 * time.Millisecond)
+	pktsB = second.client.collect(1400 * time.Millisecond)
+	check(findPacket(pktsA, protocol.SM_DEALADDITEM_OK) != nil, "trade add item succeeded")
+	check(findPacket(pktsB, protocol.SM_DEALREMOTEADDITEM) != nil, "partner saw remote trade item")
+
+	first.client.send(protocol.CM_DEALEND, 0, 0, 0, 0, "")
+	first.client.collect(1000 * time.Millisecond)
+	second.client.send(protocol.CM_DEALEND, 0, 0, 0, 0, "")
+	pktsA = first.client.collect(1600 * time.Millisecond)
+	pktsB = second.client.collect(1600 * time.Millisecond)
+	check(findPacket(pktsA, protocol.SM_DEALSUCCESS) != nil, "trade completed for initiator")
+	check(findPacket(pktsB, protocol.SM_DEALSUCCESS) != nil, "trade completed for partner")
+	check(bagHasMakeIndex(second.client, makeIndex), "traded item arrived in partner bag")
+
+	first.client.send(protocol.CM_CREATEGROUP, 0, 0, 0, 0, second.char)
+	pktsA = first.client.collect(1400 * time.Millisecond)
+	check(findPacket(pktsA, protocol.SM_CREATEGROUP_OK) != nil, "group created")
+
+	first.client.send(protocol.CM_DELGROUPMEMBER, 0, 0, 0, 0, second.char)
+	pktsA = first.client.collect(1400 * time.Millisecond)
+	check(findPacket(pktsA, protocol.SM_GROUPDELMEM_OK) != nil, "group member removed")
+
+	first.client.send(protocol.CM_DUELTRY, 0, 0, 0, 0, second.char)
+	pktsA = first.client.collect(1400 * time.Millisecond)
+	pktsB = second.client.collect(1400 * time.Millisecond)
+	check(findPacket(pktsA, protocol.SM_DUELMENU) != nil, "duel request opened menu for initiator")
+	check(findPacket(pktsB, protocol.SM_DUELMENU) != nil, "duel request opened menu for partner")
+
+	first.client.send(protocol.CM_DUELCANCEL, 0, 0, 0, 0, "")
+	pktsA = first.client.collect(1400 * time.Millisecond)
+	pktsB = second.client.collect(1400 * time.Millisecond)
+	check(findPacket(pktsA, protocol.SM_DUELCANCEL) != nil, "duel cancelled for initiator")
+	check(findPacket(pktsB, protocol.SM_DUELCANCEL) != nil, "duel cancelled for partner")
+}
+
 func runMerchantTests(c *client) {
 	fmt.Println("--- merchant / shop / storage ---")
 
@@ -450,6 +585,47 @@ func testMakeItem(c *client, itemIndex int) (int32, bool) {
 	return makeIndex, makeIndex != 0
 }
 
+func runSkillTests(c *client, state *loginState) {
+	fmt.Println("--- skill learn / cast ---")
+
+	c.send(protocol.CM_SAY, 0, 0, 0, 0, "@Level 20")
+	c.collect(1400 * time.Millisecond)
+
+	const bookIndex = 28
+	makeIndex, ok := testMakeItem(c, bookIndex)
+	if !ok {
+		check(false, "magic book missing")
+		return
+	}
+
+	c.send(protocol.CM_EAT, makeIndex, 0, 0, 0, "")
+	pkts := c.collect(3000 * time.Millisecond)
+	magicPkt := findPacket(pkts, protocol.SM_ADDMAGIC)
+	check(magicPkt != nil, "CM_EAT magic book returned SM_ADDMAGIC")
+	if magicPkt == nil {
+		return
+	}
+
+	bodyRaw := magicPkt.body
+	if len(bodyRaw) == 0 {
+		bodyRaw = magicPkt.raw
+	}
+	if len(bodyRaw) < 8 {
+		check(false, "SM_SENDMYMAGIC body too short (%d)", len(bodyRaw))
+		return
+	}
+	magicID := binary.LittleEndian.Uint16(bodyRaw[6:8])
+	check(magicID != 0, "learned magic id %d", magicID)
+	if magicID == 0 {
+		return
+	}
+
+	targetX, targetY := state.x+1, state.y
+	c.send(protocol.CM_SPELL, makeLong(targetX, targetY), 0, magicID, 0, "")
+	pkts = c.collect(3000 * time.Millisecond)
+	check(findPacket(pkts, protocol.SM_SPELL) != nil, "CM_SPELL broadcast SM_SPELL")
+}
+
 func runEquipTests(c *client, makeIndex int32) {
 	fmt.Println("--- equipment ---")
 	if makeIndex == 0 {
@@ -488,6 +664,11 @@ func runDropPickupTests(c *client, makeIndex int32, state *loginState) {
 
 func (c *client) collect(quiet time.Duration) []packet {
 	var out []packet
+	timer := time.NewTimer(quiet)
+	defer timer.Stop()
+	capTimer := time.NewTimer(quiet * 8)
+	defer capTimer.Stop()
+
 	for {
 		select {
 		case p, ok := <-c.ch:
@@ -495,7 +676,16 @@ func (c *client) collect(quiet time.Duration) []packet {
 				return out
 			}
 			out = append(out, p)
-		case <-time.After(quiet):
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			timer.Reset(quiet)
+		case <-timer.C:
+			return out
+		case <-capTimer.C:
 			return out
 		}
 	}

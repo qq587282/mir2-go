@@ -886,7 +886,17 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
 - 修复 GateSession 写超时只设置一次导致 30 秒后断连的问题（每次写前重置）
 - 修复 `GetActorByID` 返回 typed-nil 导致怪物 AI panic
 
-## 51. 后续任务（按优先级）
+## 51. 账号/技能/升级/多客户端联调（已完成）
+
+- LoginSrv：`CM_ADDNEWUSER`（174 字节 `TUserEntry`）、`CM_CHANGEPASSWORD`、`CM_UPDATEUSER` 及对应成功/失败响应
+- 角色软删除：`CM_QUERYDELCHR`/`CM_RESTORECHR`/`SM_FINDDELCHR*`；`DeletedCharacterDB` 接口（内存/MySQL/SQLite）
+- 技能：技能书学习、`SM_ADDMAGIC`、`CM_SPELL` 施法与 `SM_SPELL` 广播的实机验证
+- 物品升级：`CM_SENDUPGRADEITEM` 完整分支与 `!Setup.txt` `ItemMaxStarCount`
+- 寄售详情统一 `SM_SENDSELLOFFGOODSLIST` + `TClientSellItem`
+- 修复 M2Server 自建 PlayerManager 与 actor 默认管理器不一致，在线玩家查询恢复正常
+- GM 命令权限只校验最低权限；多客户端交易/组队/决斗实机通过
+
+## 52. 后续任务（按优先级）
 
 ### P0 协议与基础数据
 

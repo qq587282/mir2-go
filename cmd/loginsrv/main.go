@@ -345,6 +345,159 @@ func handleLogin(conn net.Conn, user *UserInfo, data string) {
 	logger.Info("Login ok", zap.String("account", account), zap.Int("session", user.loginSessionID))
 }
 
+func parseUserEntryShortString(raw []byte, offset, size int) string {
+	if offset < 0 || offset >= len(raw) || size <= 0 {
+		return ""
+	}
+	if offset+size > len(raw) {
+		size = len(raw) - offset
+	}
+	length := int(raw[offset])
+	if length > size-1 {
+		length = size - 1
+	}
+	if length <= 0 {
+		return ""
+	}
+	return strings.TrimSpace(string(raw[offset+1 : offset+1+length]))
+}
+
+func decodeUserEntry(data string) (*db.Account, bool) {
+	raw := decode6Bit(data)
+	if len(raw) < 174 {
+		return nil, false
+	}
+	acc := &db.Account{
+		LoginID:  parseUserEntryShortString(raw, 0, 31),
+		LoginPW:  parseUserEntryShortString(raw, 31, 17),
+		UserName: parseUserEntryShortString(raw, 48, 21),
+		SSNo:     parseUserEntryShortString(raw, 69, 15),
+		PhoneNum: parseUserEntryShortString(raw, 84, 15),
+		Quiz:     parseUserEntryShortString(raw, 99, 21),
+		Answer:   parseUserEntryShortString(raw, 120, 13),
+		EMail:    parseUserEntryShortString(raw, 133, 41),
+	}
+	if acc.LoginID == "" {
+		return nil, false
+	}
+	return acc, true
+}
+
+func handleCreateAccount(conn net.Conn, user *UserInfo, body string) {
+	if user == nil {
+		return
+	}
+	if database == nil {
+		sendServerPacket(conn, user.sessionID, &protocol.TDefaultMessage{Ident: protocol.SM_NEWID_FAIL, Recog: 1}, "")
+		return
+	}
+
+	entry, ok := decodeUserEntry(body)
+	if !ok {
+		fields := strings.Split(decodeString(body), "/")
+		if len(fields) >= 2 {
+			entry = &db.Account{
+				LoginID:  strings.TrimSpace(fields[0]),
+				LoginPW:  fields[1],
+				UserName: strings.TrimSpace(fields[0]),
+			}
+			ok = entry.LoginID != ""
+		}
+	}
+	if !ok || entry.LoginPW == "" {
+		sendServerPacket(conn, user.sessionID, &protocol.TDefaultMessage{Ident: protocol.SM_NEWID_FAIL, Recog: 1}, "")
+		return
+	}
+
+	existing, err := database.GetAccount(entry.LoginID)
+	if err != nil {
+		sendServerPacket(conn, user.sessionID, &protocol.TDefaultMessage{Ident: protocol.SM_NEWID_FAIL, Recog: 1}, "")
+		return
+	}
+	if existing != nil {
+		sendServerPacket(conn, user.sessionID, &protocol.TDefaultMessage{Ident: protocol.SM_NEWID_FAIL, Recog: 2}, "")
+		return
+	}
+	if err = database.CreateAccount(entry.LoginID, entry.LoginPW, entry.UserName); err != nil {
+		sendServerPacket(conn, user.sessionID, &protocol.TDefaultMessage{Ident: protocol.SM_NEWID_FAIL, Recog: 1}, "")
+		return
+	}
+	if created, _ := database.GetAccount(entry.LoginID); created != nil {
+		created.SSNo = entry.SSNo
+		created.PhoneNum = entry.PhoneNum
+		created.Quiz = entry.Quiz
+		created.Answer = entry.Answer
+		created.EMail = entry.EMail
+		_ = database.UpdateAccount(created)
+	}
+	sendServerPacket(conn, user.sessionID, &protocol.TDefaultMessage{Ident: protocol.SM_NEWID_SUCCESS}, "")
+	logger.Info("Account created", zap.String("account", entry.LoginID))
+}
+
+func handleChangePassword(conn net.Conn, user *UserInfo, data string) {
+	if user == nil {
+		return
+	}
+	fields := strings.Split(data, "\t")
+	if len(fields) < 3 || database == nil {
+		sendServerPacket(conn, user.sessionID, &protocol.TDefaultMessage{Ident: protocol.SM_CHGPASSWD_FAIL}, "")
+		return
+	}
+	loginID := strings.TrimSpace(fields[0])
+	oldPassword := fields[1]
+	newPassword := fields[2]
+	acc, err := database.GetAccount(loginID)
+	if err != nil || acc == nil || acc.LoginPW != oldPassword || newPassword == "" {
+		sendServerPacket(conn, user.sessionID, &protocol.TDefaultMessage{Ident: protocol.SM_CHGPASSWD_FAIL}, "")
+		return
+	}
+	acc.LoginPW = newPassword
+	if err = database.UpdateAccount(acc); err != nil {
+		sendServerPacket(conn, user.sessionID, &protocol.TDefaultMessage{Ident: protocol.SM_CHGPASSWD_FAIL}, "")
+		return
+	}
+	sendServerPacket(conn, user.sessionID, &protocol.TDefaultMessage{Ident: protocol.SM_CHGPASSWD_SUCCESS}, "")
+	logger.Info("Password changed", zap.String("account", loginID))
+}
+
+func handleUpdateAccount(conn net.Conn, user *UserInfo, body string) {
+	if user == nil {
+		return
+	}
+	if database == nil {
+		sendServerPacket(conn, user.sessionID, &protocol.TDefaultMessage{Ident: protocol.SM_UPDATEID_FAIL, Recog: 1}, "")
+		return
+	}
+	entry, ok := decodeUserEntry(body)
+	if !ok {
+		sendServerPacket(conn, user.sessionID, &protocol.TDefaultMessage{Ident: protocol.SM_UPDATEID_FAIL, Recog: 1}, "")
+		return
+	}
+	acc, err := database.GetAccount(entry.LoginID)
+	if err != nil || acc == nil {
+		sendServerPacket(conn, user.sessionID, &protocol.TDefaultMessage{Ident: protocol.SM_UPDATEID_FAIL, Recog: 2}, "")
+		return
+	}
+	if acc.LoginPW != entry.LoginPW {
+		sendServerPacket(conn, user.sessionID, &protocol.TDefaultMessage{Ident: protocol.SM_UPDATEID_FAIL, Recog: 3}, "")
+		return
+	}
+	acc.SSNo = entry.SSNo
+	acc.PhoneNum = entry.PhoneNum
+	acc.Quiz = entry.Quiz
+	acc.Answer = entry.Answer
+	acc.EMail = entry.EMail
+	if entry.UserName != "" {
+		acc.UserName = entry.UserName
+	}
+	if err = database.UpdateAccount(acc); err != nil {
+		sendServerPacket(conn, user.sessionID, &protocol.TDefaultMessage{Ident: protocol.SM_UPDATEID_FAIL, Recog: 1}, "")
+		return
+	}
+	sendServerPacket(conn, user.sessionID, &protocol.TDefaultMessage{Ident: protocol.SM_UPDATEID_SUCCESS}, "")
+	logger.Info("Account updated", zap.String("account", entry.LoginID))
+}
+
 func handleClientMessage(conn net.Conn, data string) {
 	slashIdx := strings.Index(data, "/")
 	if slashIdx < 0 {
@@ -391,6 +544,12 @@ func processClientMessage(conn net.Conn, user *UserInfo, packet string) {
 		handleSelectServer(conn, user, serverName)
 	case 2001: // CM_IDPASSWORD
 		handleLogin(conn, user, decodeString(body))
+	case protocol.CM_ADDNEWUSER:
+		handleCreateAccount(conn, user, body)
+	case protocol.CM_CHANGEPASSWORD:
+		handleChangePassword(conn, user, decodeString(body))
+	case protocol.CM_UPDATEUSER:
+		handleUpdateAccount(conn, user, body)
 	default:
 		logger.Debug("LoginSrv unhandled ident", zap.Uint16("ident", msg.Ident))
 	}
