@@ -1316,6 +1316,20 @@ mklink /J D:\code\mir2-go\maps "G:\...\Mir200\Map"
 
 验证：启动 `loginsrv / logingate / selserver / rungate / m2server` 五进程，使用模拟官方客户端协议完成 `CM_QUERYSERVERNAME → CM_SELECTSERVER → CM_IDPASSWORD → CM_QUERYCHR → CM_NEWCHR → CM_SELCHR → RunLogin → SM_NEWMAP/SM_LOGON/SM_ABILITY` 全流程。
 
+## 移动/攻击/施法与细节协议对齐 (2026-12-31)
+
+按 `HeroMirClient` 的 `SendActMsg` / `SendSpellMsg` 实际封包修正：
+
+- **移动/攻击/食物的坐标编码**：官方客户端 `CM_TURN/CM_WALK/CM_RUN/CM_SITDOWN/CM_HORSERUN/CM_HIT/CM_*HIT` 使用 `Recog=MakeLong(X,Y)`、`Tag=dir`；现在统一从 `Recog` 解出 X/Y、从 `Tag` 解出方向，移速方向与广播头字段同步修正
+- **客户端 Chat/动作 body**：服务端→客户端移动/转身/奔跑广播附带编码后的 `TCharDesc`，攻击/坐下半身不带多余 body
+- **施法封包**：`CM_SPELL` 的 `Tag` 为魔法 ID、`Recog=MakeLong(目标X,目标Y)`、`Param/Series` 为目标 actor id；按目标 actor 优先定位坐标
+- **攻城 Doors**：`CM_OPENDOOR` 使用 `Param=X/Tag=Y`
+- **屠宰**：`CM_BUTCH` 使用 `Recog=怪物ID`、`Param=X`、`Tag=Y`、`Series=方向`
+- **商品详情**：`SM_SENDDETAILGOODSLIST` 改为 `Recog=NPC`、`Param=数量`、`Tag=起始行`，body=`EncodeString(编码Item + '/')`
+- **用户状态**：`SM_SENDUSERSTATE` body 使用 `EncodeBuffer`
+- **宝箱**：`SM_OPENITEMBOX_FAIL` 的 `Recog` 为错误码；`SM_GETSELBOXITEMNUM` 的 `Recog` 为格子索引
+- **新增动作协议回归测试**：`action_protocol_test.go` 验证 `Recog=XY + Tag=dir` 的行走/转身/攻击解析与广播
+
 ## 许可证
 
 MIT License - 详见 [LICENSE](LICENSE) 文件

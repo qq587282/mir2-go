@@ -20,7 +20,7 @@ func handleOpenItemBox(sess *network.GateSession, sd *SessionData, makeIndex int
 
 	player := sd.Player
 	if player.IsBoxOpen() {
-		sendMessage(sess, protocol.SM_OPENITEMBOX_FAIL, 0, 0, 0, player.ID)
+		sendMessage(sess, protocol.SM_OPENITEMBOX_FAIL, 0, 0, 0, 1)
 		return
 	}
 
@@ -43,14 +43,14 @@ func handleOpenItemBox(sess *network.GateSession, sd *SessionData, makeIndex int
 	}
 
 	if idx < 0 {
-		sendMessage(sess, protocol.SM_OPENITEMBOX_FAIL, 0, 0, 0, player.ID)
+		sendMessage(sess, protocol.SM_OPENITEMBOX_FAIL, 0, 0, 0, 1)
 		return
 	}
 
 	bagItem := player.BagItems[idx]
 	attr := item.GetItemByIndex(int(bagItem.Index))
 	if attr == nil || !item.IsBoxItem(attr) {
-		sendMessage(sess, protocol.SM_OPENITEMBOX_FAIL, 0, 0, 0, player.ID)
+		sendMessage(sess, protocol.SM_OPENITEMBOX_FAIL, 0, 0, 0, 1)
 		return
 	}
 
@@ -59,7 +59,7 @@ func handleOpenItemBox(sess *network.GateSession, sd *SessionData, makeIndex int
 
 	if !player.OpenBox(boxType) {
 		player.AddItem(bagItem)
-		sendMessage(sess, protocol.SM_OPENITEMBOX_FAIL, 0, 0, 0, player.ID)
+		sendMessage(sess, protocol.SM_OPENITEMBOX_FAIL, 0, 0, 0, 1)
 		return
 	}
 

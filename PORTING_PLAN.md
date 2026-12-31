@@ -865,7 +865,17 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
 - `M2Server`：`CM_SELCHR` 发送 `SM_STARTPLAY`（RunGate 地址）；新增 RunLogin 认证及 `startPlayerSession` 完整登录序列；`CM_QUERYCHR/NEWCHR/DELCHR` 从 body 解析账号并支持内存库自动建号与空角色列表
 - 端到端验证：五进程模拟官方客户端完成服务器列表、选择服务器、账号登录、角色查询/创建/选择、RunGate 登录、`SM_NEWMAP/SM_LOGON/SM_ABILITY` 同步
 
-## 48. 后续任务（按优先级）
+## 49. 动作/施法协议修正（已完成）
+
+- `CM_TURN/WALK/RUN/SITDOWN/HORSERUN/CM_HIT/CM_*HIT`：官方客户端使用 `Recog=MakeLong(X,Y)`、`Tag=dir`，已全部按此解析；移动/转身/奔跑广播携带编码的 `TCharDesc`，攻击类仅广播头字段
+- `CM_SPELL`：`Tag`=魔法 ID、`Recog=MakeLong(目标X,目标Y)`、`Param/Series`=目标 actor ID，目标 actor 优先
+- `CM_BUTCH`：`Recog`=怪物 ID、`Param=X`、`Tag=Y`、`Series=dir`
+- `SM_SENDDETAILGOODSLIST`：`Recog=NPC`、`Param=数量`、`Tag=起始行`，body 外层 `EncodeString` 包裹 `编码Item + '/'`
+- `SM_SENDUSERSTATE` body `EncodeBuffer`
+- `SM_OPENITEMBOX_FAIL` Recog 错误码、`SM_GETSELBOXITEMNUM` Recog 格子索引
+- 新增 `action_protocol_test.go` 回归测试
+
+## 50. 后续任务（按优先级）
 
 ### P0 协议与基础数据
 

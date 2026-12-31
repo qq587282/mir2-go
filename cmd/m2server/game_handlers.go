@@ -1215,14 +1215,27 @@ func handleGuildUpdateRankInfo(sess *network.GateSession, sd *SessionData, body 
 	handleGuildMemberList(sess, sd)
 }
 
-func handleHit(sess *network.GateSession, sd *SessionData, param, tag uint16) {
+func frontTargetID(player *actor.Player) int32 {
+	if player == nil {
+		return 0
+	}
+	fx, fy := frontPosition(player.X, player.Y, player.Direction)
+	if obj := findActorAt(player.MapName, fx, fy); obj != nil {
+		return obj.GetID()
+	}
+	return 0
+}
+
+func handleHit(sess *network.GateSession, sd *SessionData, x, y, dir uint16) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
 
-	broadcastMessage(sd.Player, protocol.SM_HIT, param, tag, 0, sd.Player.ID)
-
-	attackTarget(sd.Player, param)
+	sd.Player.SetDirection(byte(dir & 0x07))
+	broadcastMessage(sd.Player, protocol.SM_HIT, x, y, dir&0x07, sd.Player.ID)
+	if targetID := frontTargetID(sd.Player); targetID != 0 {
+		attackTarget(sd.Player, targetID)
+	}
 }
 
 var skillHitMessages = map[uint16]uint16{
@@ -1236,7 +1249,7 @@ var skillHitMessages = map[uint16]uint16{
 	protocol.CM_TWINHIT:  protocol.SM_TWINHIT,
 }
 
-func handleSkillHit(sess *network.GateSession, sd *SessionData, ident, param, tag uint16) {
+func handleSkillHit(sess *network.GateSession, sd *SessionData, ident, x, y, dir uint16) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
@@ -1246,20 +1259,24 @@ func handleSkillHit(sess *network.GateSession, sd *SessionData, ident, param, ta
 		smIdent = protocol.SM_HIT
 	}
 
-	broadcastMessage(sd.Player, smIdent, param, tag, 0, sd.Player.ID)
+	sd.Player.SetDirection(byte(dir & 0x07))
+	broadcastMessage(sd.Player, smIdent, x, y, dir&0x07, sd.Player.ID)
 
-	if attackMeleeSkill(sd.Player, ident, param) {
+	targetID := frontTargetID(sd.Player)
+	if attackMeleeSkill(sd.Player, ident, uint16(targetID)) {
 		return
 	}
-
-	attackTarget(sd.Player, param)
+	if targetID != 0 {
+		attackTarget(sd.Player, targetID)
+	}
 }
 
-func handleSitDown(sess *network.GateSession, sd *SessionData, param, tag uint16) {
+func handleSitDown(sess *network.GateSession, sd *SessionData, x, y, dir uint16) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
-	broadcastMessage(sd.Player, protocol.SM_SITDOWN, param, tag, 0, sd.Player.ID)
+	sd.Player.SetDirection(byte(dir & 0x07))
+	broadcastMessage(sd.Player, protocol.SM_SITDOWN, x, y, dir&0x07, sd.Player.ID)
 }
 
 func handleSoftClose(sess *network.GateSession, sd *SessionData) {
@@ -1378,7 +1395,7 @@ func handleQueryUserState(sess *network.GateSession, sd *SessionData, param uint
 	}
 
 	msg := &protocol.TDefaultMessage{Ident: protocol.SM_SENDUSERSTATE}
-	data := append(msg.Pack(), body...)
+	data := append(msg.Pack(), []byte(protocol.EncodeBuffer(body))...)
 	sess.Send(network.EncodePacket(data))
 }
 
@@ -1514,21 +1531,28 @@ func handleGuildDelMember(sess *network.GateSession, sd *SessionData, body []byt
 	sendMessage(sess, protocol.SM_GUILDDELMEMBER_OK, 0, 0, 0, 0)
 }
 
-func handleSpell(sess *network.GateSession, sd *SessionData, param, tag uint16, recog int32) {
+func handleSpell(sess *network.GateSession, sd *SessionData, param, tag, series uint16, recog int32) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
 
 	player := sd.Player
-	magicID := uint16(recog)
-	targetX := int(param)
-	targetY := int(tag)
+	magicID := tag
+	targetX := int(xFromRecog(recog))
+	targetY := int(yFromRecog(recog))
+	targetID := int32(uint32(param) | uint32(series)<<16)
+	if targetID != 0 {
+		if target := findActorAnywhere(player.MapName, targetID); target != nil {
+			targetX, targetY = target.GetX(), target.GetY()
+		}
+	}
 
 	logger.Debug("Player cast spell",
 		zap.String("player", player.Name),
 		zap.Uint16("magic", magicID),
 		zap.Int("x", targetX),
 		zap.Int("y", targetY),
+		zap.Int32("target", targetID),
 	)
 
 	if !player.CanCast() {

@@ -44,7 +44,7 @@ func TestHandleButch(t *testing.T) {
 	})
 
 	sess, ch := newTestSession()
-	handleButch(sess, &SessionData{Player: player}, uint16(corpse.ID), 0, 0)
+	handleButch(sess, &SessionData{Player: player}, corpse.ID, 0, 0, 0)
 
 	if len(player.BagItems) == 0 {
 		t.Fatal("butcher should add items to bag")
@@ -66,7 +66,7 @@ func TestHandleButchInvalidTarget(t *testing.T) {
 	player.X, player.Y = 10, 10
 
 	sess, ch := newTestSession()
-	handleButch(sess, &SessionData{Player: player}, 12345, 0, 0)
+	handleButch(sess, &SessionData{Player: player}, 12345, 0, 0, 0)
 
 	pkts := receivePackets(ch)
 	if len(pkts) != 1 {

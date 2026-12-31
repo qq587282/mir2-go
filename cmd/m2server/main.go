@@ -507,13 +507,13 @@ func handleMessage(sess *network.GateSession, ident, param, tag, series uint16, 
 	case protocol.CM_SELCHR:
 		handleSelChar(sess, sd, body)
 	case protocol.CM_TURN:
-		handleTurn(sess, sd, param, tag)
+		handleTurn(sess, sd, xFromRecog(recog), yFromRecog(recog), tag)
 	case protocol.CM_WALK:
-		handleWalk(sess, sd, param, tag)
+		handleWalk(sess, sd, xFromRecog(recog), yFromRecog(recog), tag)
 	case protocol.CM_RUN:
-		handleRun(sess, sd, param, tag)
+		handleRun(sess, sd, xFromRecog(recog), yFromRecog(recog), tag)
 	case protocol.CM_HIT:
-		handleHit(sess, sd, param, tag)
+		handleHit(sess, sd, xFromRecog(recog), yFromRecog(recog), tag)
 	case protocol.CM_HEAVYHIT, protocol.CM_BIGHIT, protocol.CM_POWERHIT,
 		protocol.CM_LONGHIT, protocol.CM_WIDEHIT, protocol.CM_FIREHIT,
 		protocol.CM_CRSHIT, protocol.CM_TWINHIT,
@@ -524,9 +524,9 @@ func handleMessage(sess *network.GateSession, ident, param, tag, series uint16, 
 		protocol.CM_60HIT, protocol.CM_61HIT, protocol.CM_62HIT, protocol.CM_63HIT,
 		protocol.CM_64HIT, protocol.CM_65HIT,
 		protocol.CM_100HIT, protocol.CM_101HIT, protocol.CM_102HIT, protocol.CM_103HIT:
-		handleSkillHit(sess, sd, ident, param, tag)
+		handleSkillHit(sess, sd, ident, xFromRecog(recog), yFromRecog(recog), tag)
 	case protocol.CM_SITDOWN:
-		handleSitDown(sess, sd, param, tag)
+		handleSitDown(sess, sd, xFromRecog(recog), yFromRecog(recog), tag)
 	case protocol.CM_SOFTCLOSE:
 		handleSoftClose(sess, sd)
 	case protocol.CM_OPENDOOR:
@@ -534,7 +534,7 @@ func handleMessage(sess *network.GateSession, ident, param, tag, series uint16, 
 	case protocol.CM_QUERYUSERSTATE:
 		handleQueryUserState(sess, sd, param)
 	case protocol.CM_SPELL:
-		handleSpell(sess, sd, param, tag, recog)
+		handleSpell(sess, sd, param, tag, series, recog)
 	case protocol.CM_SAY:
 		handleSay(sess, sd, string(body))
 	case protocol.CM_PICKUP:
@@ -656,11 +656,11 @@ func handleMessage(sess *network.GateSession, ident, param, tag, series uint16, 
 	case protocol.CM_QUERYUSERLEVELSORT:
 		handleQueryUserLevelSort(sess, sd, param)
 	case protocol.CM_HORSERUN:
-		handleHorseRun(sess, sd, param, tag)
+		handleHorseRun(sess, sd, xFromRecog(recog), yFromRecog(recog), tag)
 	case protocol.CM_SPEEDHACKUSER:
 		handleSpeedHackUser(sess, sd)
 	case protocol.CM_BUTCH:
-		handleButch(sess, sd, param, tag, series)
+		handleButch(sess, sd, recog, param, tag, series)
 	case protocol.CM_HEROGROUPATTACK:
 		handleHeroGroupAttack(sess, sd, recog, param, tag)
 	case protocol.CM_HEROMAGICKEYCHANGE:
@@ -1094,85 +1094,62 @@ func handleRunLogin(sess *network.GateSession, sd *SessionData, raw string) {
 	startPlayerSession(sess, sd, char)
 }
 
-func handleTurn(sess *network.GateSession, sd *SessionData, param, tag uint16) {
-	logger.Info("handleTurn called", zap.Int32("session", sess.SessionID), zap.Uint16("param", param), zap.Uint16("tag", tag))
-	if sd == nil || sd.Player == nil {
-		logger.Warn("handleTurn: sd or player is nil")
-		return
-	}
-
-	dir := byte(param & 0x07)
-	sd.Player.SetDirection(dir)
-	logger.Info("handleTurn: turning", zap.String("dir", fmt.Sprintf("%d", dir)))
-
-	broadcastActorAction(sd.Player, protocol.SM_TURN, param, tag, 0, sd.Player.ID)
-	logger.Info("handleTurn: broadcast SM_TURN sent")
+func xFromRecog(recog int32) uint16 {
+	return uint16(uint32(recog) & 0xFFFF)
 }
 
-func handleWalk(sess *network.GateSession, sd *SessionData, param, tag uint16) {
-	logger.Info("handleWalk called", zap.Int32("session", sess.SessionID), zap.Uint16("param", param), zap.Uint16("tag", tag))
-	if sd == nil || sd.Player == nil {
-		logger.Warn("handleWalk: sd or player is nil")
-		return
-	}
-
-	if !sd.Player.CanMove() {
-		sendMessage(sess, protocol.SM_MOVEFAIL, 0, 0, 0, sd.Player.ID)
-		return
-	}
-
-	x := int(param)
-	y := int(tag)
-	dir := byte(tag & 0x07)
-
-	logger.Info("handleWalk: target", zap.Int("x", x), zap.Int("y", y), zap.String("map", sd.Player.MapName))
-
-	m := MapMgr.GetMap(sd.Player.MapName)
-	if m == nil {
-		logger.Warn("handleWalk: map is nil", zap.String("map", sd.Player.MapName))
-		sendMessage(sess, protocol.SM_MOVEFAIL, 0, 0, 0, sd.Player.ID)
-		return
-	}
-
-	logger.Info("handleWalk: map info", zap.String("map", m.MapName), zap.Int("width", m.Width), zap.Int("height", m.Height))
-
-	if !m.CanWalk(x, y) {
-		logger.Warn("handleWalk: cannot walk to position", zap.Int("x", x), zap.Int("y", y), zap.Int("mapWidth", m.Width), zap.Int("mapHeight", m.Height))
-		sendMessage(sess, protocol.SM_MOVEFAIL, 0, 0, 0, sd.Player.ID)
-		return
-	}
-
-	sd.Player.SetX(x)
-	sd.Player.SetY(y)
-	sd.Player.SetDirection(dir)
-	broadcastActorAction(sd.Player, protocol.SM_WALK, param, tag, 0, sd.Player.ID)
-	logger.Info("handleWalk: broadcast SM_WALK sent")
+func yFromRecog(recog int32) uint16 {
+	return uint16((uint32(recog) >> 16) & 0xFFFF)
 }
 
-func handleRun(sess *network.GateSession, sd *SessionData, param, tag uint16) {
+func handleTurn(sess *network.GateSession, sd *SessionData, x, y, dir uint16) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
+	sd.Player.SetDirection(byte(dir & 0x07))
+	broadcastActorAction(sd.Player, protocol.SM_TURN, x, y, dir&0x07, sd.Player.ID)
+}
 
+func handleWalk(sess *network.GateSession, sd *SessionData, x, y, dir uint16) {
+	if sd == nil || sd.Player == nil {
+		return
+	}
 	if !sd.Player.CanMove() {
-		sendMessage(sess, protocol.SM_MOVEFAIL, 0, 0, 0, sd.Player.ID)
+		sendMessage(sess, protocol.SM_MOVEFAIL, x, y, 0, sd.Player.ID)
 		return
 	}
 
-	x := int(param)
-	y := int(tag)
-	dir := byte(tag & 0x07)
-
+	xi, yi := int(x), int(y)
 	m := MapMgr.GetMap(sd.Player.MapName)
-	if m == nil || !m.CanWalk(x, y) {
-		sendMessage(sess, protocol.SM_MOVEFAIL, 0, 0, 0, sd.Player.ID)
+	if m == nil || !m.CanWalk(xi, yi) {
+		sendMessage(sess, protocol.SM_MOVEFAIL, x, y, 0, sd.Player.ID)
 		return
 	}
 
-	sd.Player.SetX(x)
-	sd.Player.SetY(y)
-	sd.Player.SetDirection(dir)
-	broadcastActorAction(sd.Player, protocol.SM_RUN, param, tag, 0, sd.Player.ID)
+	sd.Player.SetX(xi)
+	sd.Player.SetY(yi)
+	sd.Player.SetDirection(byte(dir & 0x07))
+	broadcastActorAction(sd.Player, protocol.SM_WALK, x, y, dir&0x07, sd.Player.ID)
+}
+
+func handleRun(sess *network.GateSession, sd *SessionData, x, y, dir uint16) {
+	if sd == nil || sd.Player == nil {
+		return
+	}
+	if !sd.Player.CanMove() {
+		sendMessage(sess, protocol.SM_MOVEFAIL, x, y, 0, sd.Player.ID)
+		return
+	}
+	xi, yi := int(x), int(y)
+	m := MapMgr.GetMap(sd.Player.MapName)
+	if m == nil || !m.CanWalk(xi, yi) {
+		sendMessage(sess, protocol.SM_MOVEFAIL, x, y, 0, sd.Player.ID)
+		return
+	}
+	sd.Player.SetX(xi)
+	sd.Player.SetY(yi)
+	sd.Player.SetDirection(byte(dir & 0x07))
+	broadcastActorAction(sd.Player, protocol.SM_RUN, x, y, dir&0x07, sd.Player.ID)
 }
 
 func handlePickUp(sess *network.GateSession, sd *SessionData, param, tag uint16) {
@@ -2053,8 +2030,7 @@ func broadcastActorAction(target actor.Actor, ident uint16, param, tag, series u
 	}
 }
 
-func attackTarget(attacker *actor.Player, targetParam uint16) {
-	targetID := int32(targetParam)
+func attackTarget(attacker *actor.Player, targetID int32) {
 
 	damage := attacker.AddAbility.DC/2 + attacker.Level/5 + 1
 	if damage < 1 {

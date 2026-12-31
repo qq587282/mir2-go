@@ -96,7 +96,7 @@ func handleUserGetDetailItem(sess *network.GateSession, sd *SessionData, param u
 		Param: 1,
 		Tag:   param,
 	}
-	data := append(msg.Pack(), []byte(encoded)...)
+	data := append(msg.Pack(), []byte(encodeTextBody(encoded))...)
 	sess.Send(network.EncodePacket(data))
 }
 
@@ -140,7 +140,7 @@ func handleQueryUserLevelSort(sess *network.GateSession, sd *SessionData, param 
 }
 
 // handleHorseRun 处理 CM_HORSERUN：骑马加速移动。
-func handleHorseRun(sess *network.GateSession, sd *SessionData, param, tag uint16) {
+func handleHorseRun(sess *network.GateSession, sd *SessionData, x, y, dir uint16) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
@@ -151,21 +151,19 @@ func handleHorseRun(sess *network.GateSession, sd *SessionData, param, tag uint1
 	}
 
 	if !player.CanMove() {
-		sendMessage(sess, protocol.SM_MOVEFAIL, 0, 0, 0, player.ID)
+		sendMessage(sess, protocol.SM_MOVEFAIL, x, y, 0, player.ID)
 		return
 	}
 
-	x := int(param)
-	y := int(tag)
-	if m := getMap(player.MapName); m == nil || !m.CanWalk(x, y) {
-		sendMessage(sess, protocol.SM_MOVEFAIL, 0, 0, 0, player.ID)
+	if m := getMap(player.MapName); m == nil || !m.CanWalk(int(x), int(y)) {
+		sendMessage(sess, protocol.SM_MOVEFAIL, x, y, 0, player.ID)
 		return
 	}
 
-	player.X = x
-	player.Y = y
-	player.Direction = byte(tag & 0x07)
-	broadcastMessage(player, protocol.SM_HORSERUN, param, tag, 0, player.ID)
+	player.X = int(x)
+	player.Y = int(y)
+	player.Direction = byte(dir & 0x07)
+	broadcastActorAction(player, protocol.SM_HORSERUN, x, y, dir&0x07, player.ID)
 }
 
 // handleSpeedHackUser 处理 CM_SPEEDHACKUSER：记录并断开可疑客户端。

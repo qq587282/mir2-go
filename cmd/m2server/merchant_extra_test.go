@@ -79,8 +79,11 @@ func TestHandleUserGetDetailItem(t *testing.T) {
 	if msg.Param != 1 {
 		t.Fatalf("expected 1 item, got %d", msg.Param)
 	}
-	body := string(pkts[0][6+protocol.SizeDefaultMessage:])
-	if !strings.HasSuffix(body, "/") {
+	raw, err := protocol.DecodeBuffer(string(pkts[0][6+protocol.SizeDefaultMessage:]))
+	if err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	if !strings.HasSuffix(string(raw), "/") {
 		t.Fatal("detail list should include slash-terminated encoded item")
 	}
 }
@@ -163,7 +166,7 @@ func TestHandleHorseRun(t *testing.T) {
 	Sessions = map[int32]*SessionData{sess.SessionID: {Player: player, Session: sess}}
 	t.Cleanup(func() { Sessions = prevSessions })
 
-	handleHorseRun(sess, Sessions[sess.SessionID], 12, 10)
+	handleHorseRun(sess, Sessions[sess.SessionID], 12, 10, 0)
 
 	if player.X != 12 {
 		t.Fatalf("expected move to x=12, got %d", player.X)
@@ -186,7 +189,7 @@ func TestHandleHorseRunRequiresHorse(t *testing.T) {
 	t.Cleanup(func() { m.DelPlayer(player.ID) })
 
 	sess, ch := newTestSession()
-	handleHorseRun(sess, &SessionData{Player: player}, 12, 10)
+	handleHorseRun(sess, &SessionData{Player: player}, 12, 10, 0)
 
 	if player.X != 10 {
 		t.Fatal("player without horse should not move")

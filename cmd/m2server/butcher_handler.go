@@ -8,13 +8,12 @@ import (
 )
 
 // handleButch 处理 CM_BUTCH：屠宰动物尸体获取兽皮与生肉。
-func handleButch(sess *network.GateSession, sd *SessionData, param uint16, tag, series uint16) {
+func handleButch(sess *network.GateSession, sd *SessionData, targetID int32, x, y, dir uint16) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
 
 	player := sd.Player
-	targetID := int32(param)
 
 	mon := actor.GetMonsterManager().GetMonster(targetID)
 	if mon == nil {
@@ -45,8 +44,8 @@ func handleButch(sess *network.GateSession, sd *SessionData, param uint16, tag, 
 		}
 	}
 
-	player.Direction = byte(tag & 0x07)
-	broadcastMessage(player, protocol.SM_BUTCH, uint16(player.X), uint16(player.Y), uint16(player.Direction), player.ID)
+	player.Direction = byte(dir & 0x07)
+	broadcastMessage(player, protocol.SM_BUTCH, x, y, dir&0x07, player.ID)
 
 	if skeleton {
 		broadcastMessage(player, protocol.SM_SKELETON, uint16(mon.X), uint16(mon.Y), 0, mon.ID)
