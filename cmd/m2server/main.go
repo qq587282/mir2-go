@@ -319,6 +319,13 @@ func onDisconnect(sess *network.GateSession) {
 		if player.Store {
 			broadcastStoreState(player, 0)
 		}
+		if player.MyHero != nil {
+			if hm := MapMgr.GetMap(player.MyHero.MapName); hm != nil {
+				hm.DelHero(player.MyHero.ID)
+			}
+			player.HeroRecord = player.MyHero
+			player.MyHero = nil
+		}
 		if m := MapMgr.GetMap(player.MapName); m != nil {
 			m.DelPlayer(player.ID)
 		}

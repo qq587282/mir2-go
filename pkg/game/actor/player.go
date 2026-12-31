@@ -186,7 +186,9 @@ type Player struct {
 	Master    *Player
 	SlaveList []*Player
 
-	MyHero *Hero
+	MyHero     *Hero
+	HeroRecord *Hero
+	HeroName   string
 
 	QuestFlag  protocol.TQuestFlag
 	BonusAbil  protocol.TNakedAbility

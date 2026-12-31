@@ -63,6 +63,22 @@ func main() {
 	account := "test"
 	charName := "ProbeChar"
 
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "hero":
+			state, err := fullLogin(account, fmt.Sprintf("Hero%05d", time.Now().UnixNano()%100000))
+			if err != nil {
+				fatal("hero-only login failed: %v", err)
+			}
+			runHeroTests(state)
+			if failed > 0 {
+				fatal("%d check(s) failed", failed)
+			}
+			fmt.Println("hero-only checks passed")
+			return
+		}
+	}
+
 	if weaponIdx, name, ok := findEquipItem(); ok {
 		fmt.Printf("using equipment index %d (%s)\n", weaponIdx, name)
 	}
@@ -497,6 +513,10 @@ func runMarketTests(first, second *loginState) {
 	check(findPacket(pkts, protocol.SM_SENDBUYSELLOFFITEM_OK) != nil, "buyer purchased consignment item")
 	check(bagHasMakeIndex(b, marketMake), "consignment item arrived in buyer bag")
 
+	a.send(protocol.CM_SENDGETSELLITEMGOLD, 0, loWord(marketMake), hiWord(marketMake), 0, drugName)
+	pkts = a.collect(1600 * time.Millisecond)
+	check(findPacket(pkts, protocol.SM_GOLDCHANGED) != nil, "seller collected consignment gold")
+
 	a.collect(900 * time.Millisecond)
 }
 
@@ -633,6 +653,37 @@ func runMultiClientTests(account string, first *loginState) {
 	pktsB = second.client.collect(1400 * time.Millisecond)
 	check(findPacket(pktsA, protocol.SM_DUELCANCEL) != nil, "duel cancelled for initiator")
 	check(findPacket(pktsB, protocol.SM_DUELCANCEL) != nil, "duel cancelled for partner")
+
+	runHeroTests(second)
+}
+
+func runHeroTests(c *loginState) {
+	fmt.Println("--- hero create / logon / logout ---")
+
+	c.client.send(protocol.CM_SAY, 0, 0, 0, 0, "@Level 30")
+	c.client.collect(1200 * time.Millisecond)
+	c.client.send(protocol.CM_SAY, 0, 0, 0, 0, "@AddGold 1000000")
+	c.client.collect(1200 * time.Millisecond)
+
+	c.client.send(protocol.CM_CLICKNPC, 100006, 0, 0, 0, "")
+	c.client.collect(2200 * time.Millisecond)
+	c.client.send(protocol.CM_MERCHANTDLGSELECT, 100006, 0, 0, 0, "@herostep1")
+	c.client.collect(2200 * time.Millisecond)
+
+	c.client.send(protocol.CM_MERCHANTDLGSELECT, 100006, 0, 0, 0, "@CREATEHERO_WARR_MAN")
+	c.client.collect(2600 * time.Millisecond)
+
+	c.client.send(protocol.CM_HEROLOGON, 0, 0, 0, 0, "")
+	pkts := c.client.collect(3000 * time.Millisecond)
+	check(findPacket(pkts, protocol.SM_HEROLOGON) != nil, "hero logged on")
+
+	c.client.send(protocol.CM_HEROLOGOUT, 0, 0, 0, 0, "")
+	pkts = c.client.collect(2600 * time.Millisecond)
+	check(findPacket(pkts, protocol.SM_HEROLOGOUT) != nil, "hero logged out")
+
+	c.client.send(protocol.CM_HEROLOGON, 0, 0, 0, 0, "")
+	pkts = c.client.collect(3000 * time.Millisecond)
+	check(findPacket(pkts, protocol.SM_HEROLOGON) != nil, "hero record reused after logout")
 }
 
 func runMerchantTests(c *client) {

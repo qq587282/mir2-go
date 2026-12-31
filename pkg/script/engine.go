@@ -168,7 +168,7 @@ var scriptCommands = map[string]bool{
 	"UPGRADE": true, "REPAIR": true, "DESTROY": true, "CALL": true, "RETURN": true,
 	"PERFORM": true, "DELAY": true, "OPENSHOP": true, "SENDDEALMENU": true,
 	"SENDUPGRADEMSG": true, "REVIVE": true, "GIVEHORSE": true, "TAKEHORSE": true,
-	"GIVEHERO": true, "CLEARHERO": true, "CLEARSKILL": true, "SETSTATUS": true,
+	"GIVEHERO": true, "CLEARHERO": true, "CREATEHERO": true, "DELETEHERO": true, "CLEARSKILL": true, "SETSTATUS": true,
 	"CLEARSTATUS": true, "TIMEOPEN": true, "TIMECLOSE": true, "SAVEGOLD": true,
 	"GETGOLD": true, "VIEWGOLD": true, "RECALLGROUP": true, "CLEARPET": true,
 	"FORMATMSG": true, "CHANGEMODE": true, "ACT": true, "ELSEACT": true, "NOSAY": true,

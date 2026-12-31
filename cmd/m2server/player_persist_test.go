@@ -46,6 +46,18 @@ func newPersistPlayer(t *testing.T) *actor.Player {
 	storage.AddItem(actor.ToActorItem(stored))
 	storage.AddGold(1234)
 
+	hero := actor.NewHero(p, "HeroOne", actor.JobWarr, actor.GenderMan)
+	hero.Level = 9
+	hero.HP = 321
+	hero.MP = 123
+	heroHair := byte(3)
+	hero.Hair = heroHair
+	heroBag := item.NewUserItem(1)
+	heroBag.MakeIndex = 701
+	hero.Bag = append(hero.Bag, actor.ToActorItem(heroBag))
+	p.HeroRecord = hero
+	p.HeroName = hero.Name
+
 	t.Cleanup(func() { actor.DefaultStorageManager.DeleteStorage(p.ID) })
 
 	return p
@@ -83,6 +95,12 @@ func TestPlayerSnapshotRoundTrip(t *testing.T) {
 	}
 	if dst.UseItems[protocol.U_DRESS].MakeIndex != 502 {
 		t.Fatalf("equipment not restored: %+v", dst.UseItems[protocol.U_DRESS])
+	}
+	if dst.HeroRecord == nil || dst.HeroRecord.Name != "HeroOne" || dst.HeroRecord.Level != 9 || dst.HeroRecord.HP != 321 {
+		t.Fatalf("hero not restored: %+v", dst.HeroRecord)
+	}
+	if len(dst.HeroRecord.Bag) != 1 || dst.HeroRecord.Bag[0].MakeIndex != 701 {
+		t.Fatalf("hero bag not restored: %+v", dst.HeroRecord.Bag)
 	}
 	if len(dst.MagicList) != 1 || dst.MagicList[0].MagIdx != 1 || dst.MagicList[0].Level != 3 {
 		t.Fatalf("magics not restored: %+v", dst.MagicList)

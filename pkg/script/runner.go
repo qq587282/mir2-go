@@ -9,6 +9,7 @@ import (
 
 	"github.com/mir2go/mir2/pkg/game/actor"
 	"github.com/mir2go/mir2/pkg/game/item"
+	gamemap "github.com/mir2go/mir2/pkg/game/map"
 	"github.com/mir2go/mir2/pkg/game/pet"
 	"github.com/mir2go/mir2/pkg/game/skill"
 )
@@ -366,8 +367,8 @@ func (se *ScriptEngine) runWithContext(script *Script, ctx *Context, start int) 
 				ctx.System("婚姻关系已解除")
 			}
 
-		case "GIVEHERO":
-			if ctx.Player != nil && ctx.Player.MyHero == nil {
+		case "GIVEHERO", "CREATEHERO":
+			if ctx.Player != nil && ctx.Player.HeroRecord == nil && ctx.Player.MyHero == nil {
 				job := actor.JobWarr
 				if len(line.Params) > 0 {
 					if v, err := strconv.Atoi(line.Params[0]); err == nil {
@@ -380,19 +381,47 @@ func (se *ScriptEngine) runWithContext(script *Script, ctx *Context, start int) 
 						gender = actor.Gender(v)
 					}
 				}
-				hero := actor.NewHero(ctx.Player, ctx.Player.Name+"的英雄", job, gender)
-				hero.MapName = ctx.Player.MapName
-				hero.X = ctx.Player.X
-				hero.Y = ctx.Player.Y
-				ctx.Player.MyHero = hero
-				if actor.OnHeroCreated != nil {
-					actor.OnHeroCreated(ctx.Player, hero)
+				hero := actor.GetHeroManager().CreateHero(ctx.Player, ctx.Player.Name+"'s Hero", job, gender)
+				if hero != nil {
+					hero.MapName = ctx.Player.MapName
+					hero.X = ctx.Player.X
+					hero.Y = ctx.Player.Y
+					hero.HomeX = ctx.Player.X
+					hero.HomeY = ctx.Player.Y
+					ctx.Player.HeroRecord = hero
+					ctx.Player.HeroName = hero.Name
+					if actor.OnHeroCreated != nil {
+						actor.OnHeroCreated(ctx.Player, hero)
+					}
+					ctx.Player.MyHero = nil
 				}
+			}
+
+		case "DELETEHERO":
+			if ctx.Player != nil {
+				hero := ctx.Player.MyHero
+				if hero == nil {
+					hero = ctx.Player.HeroRecord
+				}
+				if hero != nil {
+					if gm := gamemap.GetMapManager().GetMap(hero.MapName); gm != nil {
+						gm.DelHero(hero.ID)
+					}
+					actor.GetHeroManager().DelHero(hero.ID)
+				}
+				ctx.Player.MyHero = nil
+				ctx.Player.HeroRecord = nil
+				ctx.Player.HeroName = ""
 			}
 
 		case "CLEARHERO":
 			if ctx.Player != nil {
+				if ctx.Player.HeroRecord != nil {
+					actor.GetHeroManager().DelHero(ctx.Player.HeroRecord.ID)
+				}
 				ctx.Player.MyHero = nil
+				ctx.Player.HeroRecord = nil
+				ctx.Player.HeroName = ""
 			}
 
 		case "CLEARSKILL":
@@ -587,6 +616,18 @@ func (se *ScriptEngine) evalCondition(cond Condition, ctx *Context) bool {
 			return false
 		}
 		return compareValue(int64(player.Gold), cond.Params)
+
+	case "HAVEHERO":
+		if player == nil {
+			return false
+		}
+		return player.MyHero != nil || player.HeroRecord != nil
+
+	case "HERO.CHECKONLINE", "CHECKHEROONLINE":
+		if player == nil {
+			return false
+		}
+		return player.MyHero != nil
 
 	case "CHECKBANK", "CHECKBANKGOLD", "CHECKSTORAGEGOLD":
 		if player == nil || len(cond.Params) < 2 {
@@ -999,6 +1040,9 @@ func (se *ScriptEngine) doGive(params []string, ctx *Context) {
 		}
 		if amount > 0 {
 			player.Gold += int32(amount)
+			if actor.SendGoldChanged != nil {
+				actor.SendGoldChanged(player, player.Gold)
+			}
 		}
 		return
 	}
@@ -1040,6 +1084,9 @@ func (se *ScriptEngine) doTake(params []string, ctx *Context) {
 		}
 		if amount > 0 && player.Gold >= amount {
 			player.Gold -= amount
+			if actor.SendGoldChanged != nil {
+				actor.SendGoldChanged(player, player.Gold)
+			}
 		}
 		return
 	}

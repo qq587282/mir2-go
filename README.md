@@ -1371,6 +1371,13 @@ mklink /J D:\code\mir2-go\maps "G:\...\Mir200\Map"
 - **GM `@AddGold`**：增加金币并同步 `SM_GOLDCHANGED`，用于行会创建等测试
 - e2e 验证创建、名称同步、面板打开、成员加入
 
+## 英雄系统补全 (2026-12-31)
+
+- **脚本命令**：`CREATEHERO`/`GIVEHERO` 创建英雄、`DELETEHERO`/`CLEARHERO` 删除，`HAVEHERO` 与 `HERO.CHECKONLINE` 条件；真实 `Hero-3.txt` 脚本的创建流程可执行
+- **登录/登出**：`CM_HEROLOGON` 只登录已存在的英雄记录（不再免费自动创建），`CM_HEROLOGOUT` 隐藏英雄但保留记录
+- **持久化**：英雄名称、职业、性别、等级、经验、血量/魔法、位置、背包、装备、魔法列表纳入角色快照；断线时英雄转为离线记录
+- **e2e**：英雄脚本创建、上线、下线、再次上线复用记录
+
 ## 许可证
 
 MIT License - 详见 [LICENSE](LICENSE) 文件

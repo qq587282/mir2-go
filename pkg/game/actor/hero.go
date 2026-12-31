@@ -71,6 +71,23 @@ func (hm *HeroManager) DelHero(heroID int32) bool {
 	return true
 }
 
+func (hm *HeroManager) RegisterHero(hero *Hero) {
+	if hero == nil {
+		return
+	}
+	hm.Mutex.Lock()
+	defer hm.Mutex.Unlock()
+
+	if hero.ID == 0 {
+		hero.ID = hm.NextID
+		hm.NextID++
+	}
+	hm.Heroes[hero.ID] = hero
+	if hero.Owner != nil {
+		hm.HeroesByOwner[hero.Owner.ID] = hero
+	}
+}
+
 func (hm *HeroManager) GetHero(heroID int32) *Hero {
 	hm.Mutex.RLock()
 	defer hm.Mutex.RUnlock()

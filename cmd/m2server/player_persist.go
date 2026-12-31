@@ -29,6 +29,24 @@ type magicSnapshot struct {
 	Key    uint8  `json:"key"`
 }
 
+type heroSnapshot struct {
+	Name      string          `json:"name"`
+	Job       int             `json:"job"`
+	Gender    int             `json:"gender"`
+	Hair      byte            `json:"hair"`
+	Level     int32           `json:"level"`
+	Exp       uint32          `json:"exp"`
+	HP        int32           `json:"hp"`
+	MP        int32           `json:"mp"`
+	MapName   string          `json:"map_name"`
+	X         int             `json:"x"`
+	Y         int             `json:"y"`
+	Direction byte            `json:"direction"`
+	Bag       []itemSnapshot  `json:"bag"`
+	UseItems  []itemSnapshot  `json:"use_items"`
+	Magics    []magicSnapshot `json:"magics"`
+}
+
 type playerSnapshot struct {
 	Level       int32           `json:"level"`
 	Exp         uint32          `json:"exp"`
@@ -46,6 +64,8 @@ type playerSnapshot struct {
 	Magics      []magicSnapshot `json:"magics"`
 	Storage     []itemSnapshot  `json:"storage"`
 	StorageGold int32           `json:"storage_gold"`
+	HeroName    string          `json:"hero_name"`
+	Hero        *heroSnapshot   `json:"hero"`
 	SpouseName  string          `json:"spouse_name"`
 	MarryCount  int             `json:"marry_count"`
 	Divorced    bool            `json:"divorced"`
@@ -147,6 +167,57 @@ func buildPlayerSnapshot(player *actor.Player) *playerSnapshot {
 		snap.StorageGold = storage.GetGold()
 	}
 
+	hero := player.HeroRecord
+	if hero == nil {
+		hero = player.MyHero
+	}
+	if hero != nil {
+		snap.HeroName = hero.Name
+		snap.Hero = buildHeroSnapshot(hero)
+	}
+
+	return snap
+}
+
+func buildHeroSnapshot(hero *actor.Hero) *heroSnapshot {
+	if hero == nil {
+		return nil
+	}
+	snap := &heroSnapshot{
+		Name:      hero.Name,
+		Job:       int(hero.HeroJob),
+		Gender:    int(hero.HeroGender),
+		Hair:      hero.Hair,
+		Level:     hero.Level,
+		Exp:       hero.Exp,
+		HP:        hero.HP,
+		MP:        hero.MP,
+		MapName:   hero.MapName,
+		X:         hero.X,
+		Y:         hero.Y,
+		Direction: hero.Direction,
+		Bag:       make([]itemSnapshot, 0, len(hero.Bag)),
+		UseItems:  make([]itemSnapshot, 0),
+		Magics:    make([]magicSnapshot, 0, len(hero.MagicList)),
+	}
+	for _, it := range hero.Bag {
+		if it == nil {
+			continue
+		}
+		snap.Bag = append(snap.Bag, toItemSnapshot(it))
+	}
+	for i := range hero.UseItems {
+		if hero.UseItems[i].MakeIndex == 0 {
+			continue
+		}
+		snap.UseItems = append(snap.UseItems, toItemSnapshot(&hero.UseItems[i]))
+	}
+	for _, m := range hero.MagicList {
+		if m == nil {
+			continue
+		}
+		snap.Magics = append(snap.Magics, magicSnapshot{MagIdx: m.MagIdx, Level: m.Level, Key: m.Key})
+	}
 	return snap
 }
 
@@ -223,6 +294,57 @@ func applyPlayerSnapshot(player *actor.Player, snap *playerSnapshot) {
 		if snap.StorageGold > 0 {
 			storage.AddGold(snap.StorageGold)
 		}
+	}
+
+	if snap.Hero != nil {
+		hero := actor.NewHero(player, snap.Hero.Name, actor.Job(snap.Hero.Job), actor.Gender(snap.Hero.Gender))
+		hero.Level = snap.Hero.Level
+		hero.Exp = snap.Hero.Exp
+		hero.HP = snap.Hero.HP
+		hero.MP = snap.Hero.MP
+		hero.Hair = snap.Hero.Hair
+		if snap.Hero.MapName != "" {
+			hero.MapName = snap.Hero.MapName
+			hero.X = snap.Hero.X
+			hero.Y = snap.Hero.Y
+			hero.Direction = snap.Hero.Direction
+		} else {
+			hero.MapName = player.MapName
+			hero.X = player.X
+			hero.Y = player.Y
+		}
+		hero.HomeX = hero.X
+		hero.HomeY = hero.Y
+		for _, s := range snap.Hero.Bag {
+			if it := fromItemSnapshot(s); it != nil {
+				hero.Bag = append(hero.Bag, it)
+			}
+		}
+		for _, s := range snap.Hero.UseItems {
+			it := fromItemSnapshot(s)
+			if it == nil {
+				continue
+			}
+			attr := itemAttrByIndex(int(s.Index))
+			if attr == nil {
+				continue
+			}
+			slot := equipmentSlot(attr)
+			if slot >= 0 && slot <= int(protocol.U_CHARM) {
+				hero.UseItems[slot] = *it
+			}
+		}
+		for _, s := range snap.Hero.Magics {
+			hero.MagicList = append(hero.MagicList, &protocol.THumMagic{
+				MagIdx: s.MagIdx,
+				Level:  s.Level,
+				Key:    s.Key,
+			})
+		}
+		player.HeroRecord = hero
+		player.HeroName = snap.Hero.Name
+	} else if snap.HeroName != "" {
+		player.HeroName = snap.HeroName
 	}
 
 	player.RecalculateAbility()

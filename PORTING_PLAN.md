@@ -912,7 +912,15 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
 - 新增 GM `@AddGold` 与金币变化回调
 - e2e 覆盖行会创建、名称同步、面板、成员加入
 
-## 54. 后续任务（按优先级）
+## 54. 英雄系统补全（已完成）
+
+- 脚本 `CREATEHERO`/`GIVEHERO`/`DELETEHERO`/`CLEARHERO` 与 `HAVEHERO`/`HERO.CHECKONLINE` 条件
+- `CM_HEROLOGON` 使用已有英雄记录，不再自动免费创建；`CM_HEROLOGOUT` 保留记录
+- 英雄完整数据纳入角色快照（背包/装备/魔法/位置/等级/经验/血蓝）
+- 断线时英雄转离线并保存；e2e 验证创建、上线、下线、再次上线
+- 寄售卖家取出金币 e2e
+
+## 55. 后续任务（按优先级）
 
 ### P0 协议与基础数据
 

@@ -524,12 +524,15 @@ func handleHeroLogon(sess *network.GateSession, sd *SessionData) {
 	if player.MyHero != nil {
 		return
 	}
-
-	hero := actor.GetHeroManager().CreateHero(player, player.Name+"的英雄", player.Job, player.Gender)
+	hero := player.HeroRecord
 	if hero == nil {
 		return
 	}
+	if hero.ID == 0 {
+		actor.GetHeroManager().RegisterHero(hero)
+	}
 
+	hero.Owner = player
 	hero.MapName = player.MapName
 	hero.X = player.X
 	hero.Y = player.Y
@@ -537,8 +540,13 @@ func handleHeroLogon(sess *network.GateSession, sd *SessionData) {
 	hero.HomeY = player.Y
 	hero.Alive = true
 	hero.RecalculateAbility()
-	hero.HP = hero.MaxHP
-	hero.MP = hero.MaxMP
+	if hero.HP <= 0 {
+		hero.HP = hero.MaxHP
+	}
+	if hero.MP <= 0 {
+		hero.MP = hero.MaxMP
+	}
+	player.MyHero = hero
 
 	if gm := MapMgr.GetMap(hero.MapName); gm != nil {
 		gm.AddHero(hero)
@@ -584,7 +592,9 @@ func handleHeroLogout(sess *network.GateSession, sd *SessionData, heroID int32) 
 	if gm := MapMgr.GetMap(hero.MapName); gm != nil {
 		gm.DelHero(hero.ID)
 	}
-	actor.GetHeroManager().DelHero(hero.ID)
+	player := sd.Player
+	player.HeroRecord = hero
+	player.MyHero = nil
 
 	msg := &protocol.TDefaultMessage{
 		Recog: hero.ID,
