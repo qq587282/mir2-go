@@ -1025,9 +1025,8 @@ func startPlayerSession(sess *network.GateSession, sd *SessionData, char *db.Cha
 	newMapData := append(newMapMsg.Pack(), encodeTextBody(player.MapName)...)
 	sess.Send(network.EncodePacket(newMapData))
 
-	sendServerVersion(sess)
-
 	sendCharBaseInfo(sess, player)
+	sendServerVersion(sess)
 	sendSubAbility(sess, player)
 	sendUseItems(sess, player)
 	sendMagicList(sess, player)
@@ -1977,8 +1976,6 @@ func sendMessage(sess *network.GateSession, ident uint16, param, tag, series uin
 }
 
 func sendCharBaseInfo(sess *network.GateSession, player *actor.Player) {
-	sendAbility(sess, player)
-
 	wl := &protocol.TMessageBodyWL{
 		LParam1: player.GetFeature(),
 		LParam2: player.CharStatus,
@@ -1997,6 +1994,8 @@ func sendCharBaseInfo(sess *network.GateSession, player *actor.Player) {
 	feature := player.GetFeature()
 	sendMessage(sess, protocol.SM_FEATURECHANGED,
 		uint16(uint32(feature)&0xFFFF), uint16((uint32(feature)>>16)&0xFFFF), 0, player.ID)
+
+	sendAbility(sess, player)
 }
 
 func broadcastMessage(target actor.Actor, ident uint16, param, tag, series uint16, recog int32) {
