@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"go.uber.org/zap"
@@ -48,6 +49,22 @@ func setupNPCScriptTest(t *testing.T) (*actor.Player, *SessionData, *npc.TNormNp
 	return player, sd, np
 }
 
+func decodeMerchantSay(pkt []byte) (string, string, bool) {
+	if len(pkt) <= 6+protocol.SizeDefaultMessage {
+		return "", "", false
+	}
+	raw, err := protocol.DecodeBuffer(string(pkt[6+protocol.SizeDefaultMessage:]))
+	if err != nil {
+		return "", "", false
+	}
+	body := string(raw)
+	idx := strings.Index(body, "/")
+	if idx < 0 {
+		return "", body, true
+	}
+	return body[:idx], body[idx+1:], true
+}
+
 func TestTryNPCScriptSendsDialog(t *testing.T) {
 	_, sd, np := setupNPCScriptTest(t)
 
@@ -61,17 +78,24 @@ func TestTryNPCScriptSendsDialog(t *testing.T) {
 		if msg == nil || msg.Ident != protocol.SM_MERCHANTSAY {
 			continue
 		}
-		if len(pkt) <= 6+protocol.SizeDefaultMessage+2 {
+		npcName, text, ok := decodeMerchantSay(pkt)
+		if !ok {
 			continue
 		}
-		says = append(says, string(pkt[6+protocol.SizeDefaultMessage+2:]))
+		if npcName != "测试NPC" {
+			t.Fatalf("unexpected npc name: %q", npcName)
+		}
+		says = append(says, text)
 	}
 
 	if len(says) == 0 {
 		t.Fatal("expected merchant say packets")
 	}
-	if says[0] != "欢迎，强者" {
+	if !strings.HasPrefix(says[0], "欢迎，强者") {
 		t.Fatalf("unexpected say text: %q", says[0])
+	}
+	if !strings.Contains(says[0], "@reward") {
+		t.Fatalf("expected button markup in say text: %q", says[0])
 	}
 }
 
@@ -110,8 +134,8 @@ func TestContinueNPCScript(t *testing.T) {
 		if msg == nil || msg.Ident != protocol.SM_MERCHANTSAY {
 			continue
 		}
-		if len(pkt) > 6+protocol.SizeDefaultMessage+2 {
-			says = append(says, string(pkt[6+protocol.SizeDefaultMessage+2:]))
+		if _, text, ok := decodeMerchantSay(pkt); ok {
+			says = append(says, text)
 		}
 	}
 	if len(says) == 0 || says[0] != "这是你的奖励" {

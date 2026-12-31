@@ -191,8 +191,8 @@ func (se *ScriptEngine) runWithContext(script *Script, ctx *Context, start int) 
 
 		case "SAY":
 			text := strings.Join(line.Params, " ")
-			text, labels := splitSayButtons(text)
 			text = strings.Join(strings.Fields(text), " ")
+			_, labels := splitSayButtons(text)
 			if text != "" {
 				ctx.Say(text)
 			}

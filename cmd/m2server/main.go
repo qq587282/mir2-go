@@ -39,6 +39,7 @@ type SessionData struct {
 
 	Script    *script.Script
 	ScriptCtx *script.Context
+	NPC       *npc.TNormNpc
 }
 
 var (
@@ -1367,8 +1368,7 @@ func handleClickNPC(sess *network.GateSession, sd *SessionData, param uint16) {
 		return
 	}
 
-	sendMerchantSayMsg(sess, fmt.Sprintf("欢迎光临! 我是%s，需要什么帮助吗?", np.Name))
-	sendMerchantDialog(sess, "@buy", "@sell")
+	sendMerchantSay(sess, np.ID, np.Name, fmt.Sprintf("欢迎光临! 我是%s，需要什么帮助吗?", np.Name)+"<购买/@buy><出售/@sell>")
 }
 
 func handleMerchantDlgSelect(sess *network.GateSession, sd *SessionData, body []byte) {
@@ -1612,22 +1612,41 @@ func handleOpenGuildDlg(sess *network.GateSession, sd *SessionData) {
 	sendMessage(sess, protocol.SM_OPENGUILDDLG, 0, 0, 0, sd.Player.GuildID)
 }
 
+func encodeTextBody(text string) []byte {
+	return []byte(protocol.EncodeBuffer([]byte(text)))
+}
+
+// sendMerchantSay 发送 SM_MERCHANTSAY：客户端按 npcName/text 解析并处理 <text/@label> 按钮。
+func sendMerchantSay(sess *network.GateSession, npcID int32, npcName, text string) {
+	if sess == nil {
+		return
+	}
+	if npcName == "" {
+		npcName = "NPC"
+	}
+
+	msg := &protocol.TDefaultMessage{
+		Ident: protocol.SM_MERCHANTSAY,
+		Recog: npcID,
+		Param: 1,
+	}
+	data := append(msg.Pack(), encodeTextBody(npcName+"/"+text)...)
+	sess.Send(network.EncodePacket(data))
+}
+
 func sendMerchantSayMsg(sess *network.GateSession, text string) {
-	msg := make([]byte, protocol.SizeDefaultMessage+2+len(text))
-	data := msg[protocol.SizeDefaultMessage:]
-	binary.LittleEndian.PutUint16(data[0:2], uint16(len(text)))
-	copy(data[2:], text)
-	sendPacket(sess, protocol.SM_MERCHANTSAY, data)
+	sendMerchantSay(sess, 0, "NPC", text)
 }
 
 func sendMerchantDialog(sess *network.GateSession, options ...string) {
-	for _, opt := range options {
-		msg := make([]byte, protocol.SizeDefaultMessage+len(opt)+2)
-		data := msg[protocol.SizeDefaultMessage:]
-		binary.LittleEndian.PutUint16(data[0:2], uint16(len(opt)))
-		copy(data[2:], opt)
-		sendPacket(sess, protocol.SM_MERCHANTSAY, data)
+	if sess == nil || len(options) == 0 {
+		return
 	}
+	var sb strings.Builder
+	for _, opt := range options {
+		sb.WriteString("<" + opt + "/" + opt + ">")
+	}
+	sendMerchantSay(sess, 0, "NPC", sb.String())
 }
 
 func sendGoodsList(sess *network.GateSession, sd *SessionData) {
@@ -2119,7 +2138,7 @@ func sendSystemMessageColor(sess *network.GateSession, message string, fg, bg by
 		Param: uint16(fg),
 		Tag:   uint16(bg),
 	}
-	data := append(msg.Pack(), []byte(message)...)
+	data := append(msg.Pack(), encodeTextBody(message)...)
 	sess.Send(network.EncodePacket(data))
 }
 

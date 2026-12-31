@@ -118,7 +118,7 @@ func handleQueryUserLevelSort(sess *network.GateSession, sd *SessionData, param 
 		Param:  uint16(len(list)),
 		Series: 0,
 	}
-	data := append(msg.Pack(), []byte(sb.String())...)
+	data := append(msg.Pack(), encodeTextBody(sb.String())...)
 	sess.Send(network.EncodePacket(data))
 }
 

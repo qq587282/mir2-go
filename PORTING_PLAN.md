@@ -797,6 +797,11 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
   `CHECKGAMEPOINT`/`CHECKONLINE`/`CHECKMAPNAME`
 - 新增命令：`MESSAGEBOX`、`GAMEPOINT +/- <n>`（活跃点）、`S0.GIVE/S0.SENDMSG` 等字符串变量目标命令
 - 玩家新增 `GamePoint`（活跃点，随角色快照持久化）
+
+## 46. 官方客户端文案编码修正（已完成）
+
+- 聊天/系统/NPC/地图切换等文本 body 改为 `EncodeString`（6bit 编码），与客户端 `DecodeString` 对齐
+- `SM_MERCHANTSAY` 改为 `npcName/文本` 格式、`Recog`=NPC ID，按钮以 `<文字/@标签>` 内嵌
 - 实测可执行真实 `Market_def/1Bme-0.txt` 与 `MapQuest_def/Q1RedmoonEvil1.txt`
 
 代码改动：

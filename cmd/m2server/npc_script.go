@@ -103,40 +103,67 @@ func runNPCScript(sess *network.GateSession, sd *SessionData, script *npcscript.
 	ctx.Broadcast = broadcastSystemMessage
 	ctx.GuildMessage = broadcastGuildMessage
 
+	var npcID int32
+	npcName := "NPC"
+	if sd.NPC != nil {
+		npcID = sd.NPC.ID
+		npcName = sd.NPC.Name
+	}
+	ctx.NPCName = npcName
+
 	engine := npcscript.NewScriptEngine()
 	if err := engine.RunScriptAt(script, ctx, label); err != nil {
 		logger.Warn("Failed to run NPC script", zap.String("player", sd.Player.Name), zap.Error(err))
 		return
 	}
 
-	sendScriptResult(sess, ctx)
+	sendScriptResultForNPC(sess, npcID, npcName, ctx)
 	sd.ScriptCtx = ctx
 }
 
 // sendScriptResult 把脚本产出的对话文本与选项发送给客户端。
 func sendScriptResult(sess *network.GateSession, ctx *npcscript.Context) {
+	sendScriptResultForNPC(sess, 0, "", ctx)
+}
+
+// sendScriptResultForNPC 按客户端格式发送 NPC 对话：body = npcName + "/" + 文本（含按钮标记）。
+func sendScriptResultForNPC(sess *network.GateSession, npcID int32, npcName string, ctx *npcscript.Context) {
 	if sess == nil || ctx == nil {
 		return
 	}
 
+	var sb strings.Builder
 	for _, text := range ctx.SayText {
-		sendMerchantSayMsg(sess, text)
+		if sb.Len() > 0 {
+			sb.WriteString(" ")
+		}
+		sb.WriteString(text)
 	}
-	for i, text := range ctx.SystemText {
+
+	text := sb.String()
+	for _, label := range ctx.Buttons {
+		if label == "" || strings.Contains(text, "<"+label) || strings.Contains(text, "/"+label+">") {
+			continue
+		}
+		text += "<" + label + "/" + label + ">"
+	}
+	if ctx.OpenShop && !strings.Contains(text, "@buy") {
+		text += "<购买/@buy>"
+	}
+	if ctx.DealMenu && !strings.Contains(text, "@deal") {
+		text += "<交易/@deal>"
+	}
+
+	if text != "" {
+		sendMerchantSay(sess, npcID, npcName, text)
+	}
+
+	for i, sysText := range ctx.SystemText {
 		color := byte(0)
 		if i < len(ctx.SystemColors) {
 			color = ctx.SystemColors[i]
 		}
-		sendSystemMessageColor(sess, text, color, 0)
-	}
-	if len(ctx.Buttons) > 0 {
-		sendMerchantDialog(sess, ctx.Buttons...)
-	}
-	if ctx.OpenShop {
-		sendMerchantDialog(sess, "@buy")
-	}
-	if ctx.DealMenu {
-		sendMerchantDialog(sess, "@deal")
+		sendSystemMessageColor(sess, sysText, color, 0)
 	}
 }
 
@@ -180,6 +207,7 @@ func tryNPCScript(sess *network.GateSession, sd *SessionData, np *npc.TNormNpc) 
 
 	if sd != nil {
 		sd.Script = script
+		sd.NPC = np
 	}
 	runNPCScript(sess, sd, script, "main")
 	return true

@@ -23,8 +23,12 @@ func TestBuildChatPacket(t *testing.T) {
 	if msg.Recog != 123 {
 		t.Errorf("expected recog 123, got %d", msg.Recog)
 	}
-	if string(data[protocol.SizeDefaultMessage:]) != "hello" {
-		t.Errorf("expected body 'hello', got %q", string(data[protocol.SizeDefaultMessage:]))
+	raw, err := protocol.DecodeBuffer(string(data[protocol.SizeDefaultMessage:]))
+	if err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	if string(raw) != "hello" {
+		t.Errorf("expected body 'hello', got %q", string(raw))
 	}
 }
 
@@ -59,7 +63,11 @@ func TestBroadcastHear(t *testing.T) {
 	if msg.Recog != player.ID {
 		t.Errorf("expected recog %d, got %d", player.ID, msg.Recog)
 	}
-	if string(captured[protocol.SizeDefaultMessage:]) != "hello world" {
-		t.Errorf("expected body 'hello world', got %q", string(captured[protocol.SizeDefaultMessage:]))
+	raw, err := protocol.DecodeBuffer(string(captured[protocol.SizeDefaultMessage:]))
+	if err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	if string(raw) != "hello world" {
+		t.Errorf("expected body 'hello world', got %q", string(raw))
 	}
 }

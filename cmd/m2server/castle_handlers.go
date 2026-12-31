@@ -85,13 +85,16 @@ func sendCastleOfficialDialog(sess *network.GateSession, sd *SessionData) {
 	if castle != nil && castle.GuildName != "" {
 		owner = castle.GuildName
 	}
-	sendMerchantSayMsg(sess, fmt.Sprintf("沙巴克城 拥有者: %s。需要什么帮助?", owner))
-
+	var text strings.Builder
+	text.WriteString(fmt.Sprintf("沙巴克城 拥有者: %s。需要什么帮助?", owner))
 	options := []string{"@攻城登记", "@收取税金", "@城门开关"}
 	if castle != nil && castle.State == game.CASTLE_STATE_WAR {
 		options = append(options, "@攻城状态")
 	}
-	sendMerchantDialog(sess, options...)
+	for _, opt := range options {
+		text.WriteString("<" + opt + "/" + opt + ">")
+	}
+	sendMerchantSay(sess, castleOfficialNPCID, "沙巴克总管", text.String())
 
 	_ = player
 }

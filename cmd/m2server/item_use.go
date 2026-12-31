@@ -550,7 +550,7 @@ func spaceMovePlayer(sess *network.GateSession, player *actor.Player, mapName st
 	m.AddPlayer(player)
 
 	msg := &protocol.TDefaultMessage{Ident: protocol.RM_CHANGEMAP}
-	data := append(msg.Pack(), []byte(mapName)...)
+	data := append(msg.Pack(), encodeTextBody(mapName)...)
 	sess.Send(network.EncodePacket(data))
 
 	broadcastMessage(player, protocol.RM_SPACEMOVE_SHOW, uint16(player.Direction), uint16(x), uint16(y), player.ID)

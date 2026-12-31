@@ -1245,6 +1245,16 @@ mklink /J D:\code\mir2-go\maps "G:\...\Mir200\Map"
 
 没有地图文件时，未加载的地图会退化为 1000×1000 默认地图，`MonGen.txt` 中该地图的刷新点会被跳过（不会撑爆内存）。
 
+## 官方客户端文案编码修正 (2026-12-31)
+
+按 `SendSocket(..., EncodeString(sMsg))` 与客户端 `DecodeString(sBody)` 对齐：
+
+- `SM_SYSMESSAGE`、`SM_HEAR`/`SM_CRY`/`SM_WHISPER`/`SM_GROUPMESSAGE`/`SM_GUILDMESSAGE`、
+  `SM_USERNAME`、`SM_DEALMENU`、`SM_SENDGUILDMEMBERLIST`、`SM_SENGRANKING`、
+  `SM_QUERYUSERLEVELSORT`、`RM_CHANGEMAP` 的文本 body 改为 6bit 编码（`EncodeBuffer`）
+- `SM_MERCHANTSAY` 按 `npcName/对话文本` 格式发送，`Recog` 为 NPC 编号，按钮以 `<文字/@标签>` 内嵌
+- 取消把每个按钮单独发一条 `SM_MERCHANTSAY` 的做法
+
 ## 许可证
 
 MIT License - 详见 [LICENSE](LICENSE) 文件

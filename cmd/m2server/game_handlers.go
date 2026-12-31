@@ -420,7 +420,7 @@ func sendUserName(sess *network.GateSession, recog int32, name string, color uin
 		Ident: protocol.SM_USERNAME,
 		Param: color,
 	}
-	data := append(msg.Pack(), []byte(name)...)
+	data := append(msg.Pack(), encodeTextBody(name)...)
 	sess.Send(network.EncodePacket(data))
 }
 
@@ -706,7 +706,7 @@ func sendDealMenu(sess *network.GateSession, partnerName string) {
 		return
 	}
 	msg := &protocol.TDefaultMessage{Ident: protocol.SM_DEALMENU}
-	data := append(msg.Pack(), []byte(partnerName)...)
+	data := append(msg.Pack(), encodeTextBody(partnerName)...)
 	sess.Send(network.EncodePacket(data))
 }
 
@@ -919,7 +919,7 @@ func buildChatPacket(ident uint16, recog int32, color uint16, text string) []byt
 	}
 	data := make([]byte, 0, protocol.SizeDefaultMessage+len(text))
 	data = append(data, msg.Pack()...)
-	data = append(data, []byte(text)...)
+	data = append(data, encodeTextBody(text)...)
 	return data
 }
 
@@ -1058,7 +1058,7 @@ func handleGuildMemberList(sess *network.GateSession, sd *SessionData) {
 		Ident:  protocol.SM_SENDGUILDMEMBERLIST,
 		Series: 1,
 	}
-	data := append(msg.Pack(), []byte(sb.String())...)
+	data := append(msg.Pack(), encodeTextBody(sb.String())...)
 	sess.Send(network.EncodePacket(data))
 }
 
@@ -1300,7 +1300,7 @@ func handleGetRanking(sess *network.GateSession, sd *SessionData, param, tag uin
 	}
 
 	msg := &protocol.TDefaultMessage{Ident: protocol.SM_SENGRANKING}
-	data := append(msg.Pack(), []byte(sb.String())...)
+	data := append(msg.Pack(), encodeTextBody(sb.String())...)
 	sess.Send(network.EncodePacket(data))
 }
 
