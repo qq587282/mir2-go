@@ -49,6 +49,7 @@ type playerSnapshot struct {
 	SpouseName  string          `json:"spouse_name"`
 	MarryCount  int             `json:"marry_count"`
 	Divorced    bool            `json:"divorced"`
+	GamePoint   int32           `json:"game_point"`
 }
 
 func toItemSnapshot(it *actor.TItem) itemSnapshot {
@@ -111,6 +112,7 @@ func buildPlayerSnapshot(player *actor.Player) *playerSnapshot {
 		SpouseName:  player.SpouseName,
 		MarryCount:  player.MarryCount,
 		Divorced:    player.Divorced,
+		GamePoint:   player.GamePoint,
 	}
 
 	for _, it := range player.BagItems {
@@ -159,6 +161,7 @@ func applyPlayerSnapshot(player *actor.Player, snap *playerSnapshot) {
 	player.SpouseName = snap.SpouseName
 	player.MarryCount = snap.MarryCount
 	player.Divorced = snap.Divorced
+	player.GamePoint = snap.GamePoint
 	if snap.Hair != 0 {
 		player.Hair = snap.Hair
 	}

@@ -105,6 +105,7 @@ type Condition struct {
 	Type    string
 	Params  []string
 	Negated bool
+	Target  string
 }
 
 type Action struct {
@@ -133,6 +134,7 @@ type ScriptLine struct {
 	Actions    []Action
 	IsJump     bool
 	JumpLabel  string
+	Target     string
 }
 
 type Script struct {
@@ -172,6 +174,8 @@ var scriptCommands = map[string]bool{
 	"FORMATMSG": true, "CHANGEMODE": true, "ACT": true, "ELSEACT": true, "NOSAY": true,
 	"MARRY": true, "DIVORCE": true, "SET": true, "SETFLAG": true,
 	"ROBOT_AUTORUN": true, "AUTORUN": true,
+	"MESSAGEBOX": true, "GAMEPOINT": true, "CHECKGAMEPOINT": true,
+	"CHECKONLINE": true, "CHECKMAPNAME": true,
 }
 
 func isScriptCommand(line string) bool {
@@ -270,6 +274,19 @@ func (se *ScriptEngine) ParseScript(filename, content string) (*Script, error) {
 				Conditions: se.parseConditions(strings.Join(condParts, " ")),
 			})
 			continue
+		}
+
+		// S0.GIVE xxx / S0.SENDMSG 等针对字符串变量指向玩家的命令
+		if fields := strings.Fields(line); len(fields) > 0 {
+			if target, _, ok := splitTargetPrefix(fields[0]); ok {
+				if idx := strings.Index(line, "."); idx > 0 {
+					if parsed, err := se.parseLine(strings.TrimSpace(line[idx+1:]), i); err == nil && parsed != nil {
+						parsed.Target = target
+						script.Lines = append(script.Lines, *parsed)
+						continue
+					}
+				}
+			}
 		}
 
 		// 标准 Mir2 脚本：标签后的纯文本行等同于 SAY（标签前的价格/商品表等元数据忽略）
@@ -395,6 +412,21 @@ func (se *ScriptEngine) parseParams(params string) []string {
 	return result
 }
 
+// splitTargetPrefix 解析 `S0.GIVE` 形式的目标前缀。
+func splitTargetPrefix(token string) (target, rest string, ok bool) {
+	if len(token) < 4 || (token[0] != 'S' && token[0] != 's') {
+		return "", token, false
+	}
+	i := 1
+	for i < len(token) && token[i] >= '0' && token[i] <= '9' {
+		i++
+	}
+	if i == 1 || i >= len(token) || token[i] != '.' {
+		return "", token, false
+	}
+	return strings.ToUpper(token[:i]), token[i+1:], true
+}
+
 // parseButtonLine 解析 `<Sell/@sell><Ok/@ok>` 形式的按钮行。
 func parseButtonLine(line string) []string {
 	var buttons []string
@@ -455,9 +487,13 @@ func (se *ScriptEngine) parseConditions(condStr string) []Condition {
 	for i := 0; i < len(parts); i++ {
 		token := strings.ToUpper(parts[i])
 		cond := Condition{Type: token}
-		if strings.HasPrefix(token, "!") {
+		if target, rest, ok := splitTargetPrefix(token); ok {
+			cond.Target = target
+			cond.Type = rest
+		}
+		if strings.HasPrefix(cond.Type, "!") {
 			cond.Negated = true
-			cond.Type = strings.TrimPrefix(token, "!")
+			cond.Type = strings.TrimPrefix(cond.Type, "!")
 		}
 
 		i++

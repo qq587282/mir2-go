@@ -17,6 +17,9 @@ import (
 type Context struct {
 	Player *actor.Player
 
+	// TargetPlayer 是 S0.GIVE 等带目标前缀命令的操作对象。
+	TargetPlayer *actor.Player
+
 	NPCName string
 	NPCMap  string
 	NPCX    int
@@ -165,6 +168,11 @@ func (se *ScriptEngine) runWithContext(script *Script, ctx *Context, start int) 
 		line := script.Lines[se.CurLine]
 		next := se.CurLine + 1
 
+		ctx.TargetPlayer = nil
+		if line.Target != "" {
+			ctx.TargetPlayer = resolveTargetPlayer(ctx, line.Target)
+		}
+
 		switch line.Command {
 		case "IF":
 			if !se.checkConditionsFor(line.Conditions, ctx) {
@@ -256,6 +264,18 @@ func (se *ScriptEngine) runWithContext(script *Script, ctx *Context, start int) 
 
 		case "SENDMSG":
 			se.doSendMsg(line.Params, ctx)
+
+		case "MESSAGEBOX":
+			ctx.System(strings.Join(line.Params, " "))
+
+		case "GAMEPOINT":
+			if target := activePlayer(ctx); target != nil && len(line.Params) >= 2 {
+				delta := atoiDefault(line.Params[1], 0)
+				if strings.TrimSpace(line.Params[0]) == "-" {
+					delta = -delta
+				}
+				target.GamePoint += int32(delta)
+			}
 
 		case "SETVAR":
 			se.doSetVar(line.Params, ctx)
@@ -529,8 +549,23 @@ func (se *ScriptEngine) checkConditionsFor(conditions []Condition, ctx *Context)
 
 func (se *ScriptEngine) evalCondition(cond Condition, ctx *Context) bool {
 	player := ctx.Player
+	if cond.Target != "" {
+		player = resolveTargetPlayer(ctx, cond.Target)
+	}
 
 	switch cond.Type {
+	case "CHECKGAMEPOINT":
+		if player == nil || len(cond.Params) < 2 {
+			return false
+		}
+		return compareValue(int64(player.GamePoint), cond.Params)
+
+	case "CHECKMAPNAME":
+		if player == nil || len(cond.Params) < 1 {
+			return false
+		}
+		return strings.EqualFold(player.MapName, cond.Params[0])
+
 	case "CHECK", "CHECKFLAG":
 		if player == nil || len(cond.Params) < 2 {
 			return false
@@ -713,6 +748,9 @@ func (se *ScriptEngine) evalCondition(cond Condition, ctx *Context) bool {
 		return hasMagic(player, cond.Params[0])
 
 	case "CHECKONLINE":
+		if cond.Target != "" {
+			return player != nil
+		}
 		if len(cond.Params) < 1 {
 			return false
 		}
@@ -903,6 +941,29 @@ func splitSayButtons(text string) (string, []string) {
 	return strings.TrimSpace(b.String()), labels
 }
 
+// resolveTargetPlayer 解析 S0 等字符串变量指向的在线玩家。
+func resolveTargetPlayer(ctx *Context, target string) *actor.Player {
+	if ctx == nil {
+		return nil
+	}
+	name := strings.TrimSpace(ctx.Variables[strings.ToUpper(target)])
+	if name == "" {
+		return nil
+	}
+	return actor.FindPlayerByName(name)
+}
+
+// activePlayer 返回当前命令实际作用的玩家（带 S0. 前缀时为目标玩家）。
+func activePlayer(ctx *Context) *actor.Player {
+	if ctx == nil {
+		return nil
+	}
+	if ctx.TargetPlayer != nil {
+		return ctx.TargetPlayer
+	}
+	return ctx.Player
+}
+
 // playerManagerCountOnMap 统计指定地图上的在线角色数量。
 func playerManagerCountOnMap(mapName string) int {
 	count := 0
@@ -922,11 +983,14 @@ func absInt(v int) int {
 }
 
 func (se *ScriptEngine) doGive(params []string, ctx *Context) {
-	if ctx == nil || ctx.Player == nil || len(params) < 1 {
+	if ctx == nil || len(params) < 1 {
 		return
 	}
 
-	player := ctx.Player
+	player := activePlayer(ctx)
+	if player == nil {
+		return
+	}
 
 	if strings.EqualFold(params[0], "GOLD") {
 		amount := 0
@@ -1181,6 +1245,12 @@ func (se *ScriptEngine) doSendMsg(params []string, ctx *Context) {
 	}
 
 	text = substituteVariables(text, ctx)
+
+	if ctx.TargetPlayer != nil && ctx.TargetPlayer != ctx.Player {
+		ctx.TargetPlayer.SendMessage(text)
+		return
+	}
+
 	playerName := ""
 	if ctx.Player != nil {
 		playerName = ctx.Player.Name

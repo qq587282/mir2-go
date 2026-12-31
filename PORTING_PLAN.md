@@ -793,7 +793,10 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
   `\` 续行会被去掉，多行对话合并为单行文本
 - 标签前的价格/商品表元数据不再被当作对话输出
 - 新增条件：`CHECKITEMW`（穿戴）、`CHECKBAGGAGE`（背包空间）、`CHECKLUCKYPOINT`（幸运值）、
-  `CHECKHUM <地图> <人数>`、`CHECKMONMAP <地图> <怪物> <数量>`、`CHECKDURA`/`CHECKDURAEVA`（耐久）
+  `CHECKHUM <地图> <人数>`、`CHECKMONMAP <地图> <怪物> <数量>`、`CHECKDURA`/`CHECKDURAEVA`（耐久）、
+  `CHECKGAMEPOINT`/`CHECKONLINE`/`CHECKMAPNAME`
+- 新增命令：`MESSAGEBOX`、`GAMEPOINT +/- <n>`（活跃点）、`S0.GIVE/S0.SENDMSG` 等字符串变量目标命令
+- 玩家新增 `GamePoint`（活跃点，随角色快照持久化）
 - 实测可执行真实 `Market_def/1Bme-0.txt` 与 `MapQuest_def/Q1RedmoonEvil1.txt`
 
 代码改动：

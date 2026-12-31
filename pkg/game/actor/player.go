@@ -247,6 +247,8 @@ type Player struct {
 	RememberItemIndex int32
 	RememberItemName  string
 
+	GamePoint int32
+
 	QuestFlags map[int32]int32
 
 	SpouseName string
