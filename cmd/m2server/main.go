@@ -981,7 +981,10 @@ func startPlayerSession(sess *network.GateSession, sd *SessionData, char *db.Cha
 	player.Job = actor.Job(char.Job)
 	player.Gender = actor.Gender(char.Gender)
 	player.Level = char.Level
-	player.MapName = "0"
+	player.MapName = char.MapName
+	if player.MapName == "" {
+		player.MapName = "0"
+	}
 	player.X = char.X
 	player.Y = char.Y
 	player.HP = int32(char.HP)
