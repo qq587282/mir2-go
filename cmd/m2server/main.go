@@ -103,6 +103,7 @@ func main() {
 	MapMgr = gamemap.GetMapManager()
 
 	loadDefaultMaps()
+	loadSetupConfig("!Setup.txt")
 	loadMonsterTemplates()
 	loadMonsterGen()
 	loadGuards()

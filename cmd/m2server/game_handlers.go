@@ -32,6 +32,22 @@ func loadMonsterTemplates() {
 		logger.Info("No Monster.txt, using built-in monster table", zap.Error(err))
 		return
 	}
+	if setupCfg.MonsterPowerRate > 0 && setupCfg.MonsterPowerRate != 10 {
+		scale := int32(setupCfg.MonsterPowerRate)
+		for _, tpl := range actor.DefaultMonsterTemplateDB.GetAll() {
+			if tpl == nil {
+				continue
+			}
+			tpl.HP = tpl.HP * scale / 10
+			tpl.MP = tpl.MP * scale / 10
+			tpl.AC = tpl.AC * scale / 10
+			tpl.MAC = tpl.MAC * scale / 10
+			tpl.DC = tpl.DC * scale / 10
+			tpl.MaxDC = tpl.MaxDC * scale / 10
+			tpl.MC = tpl.MC * scale / 10
+			tpl.SC = tpl.SC * scale / 10
+		}
+	}
 	count := len(actor.DefaultMonsterTemplateDB.GetAll())
 	drops, err := actor.DefaultMonsterTemplateDB.LoadMonItemsFromDir("envir/MonItems")
 	if err != nil {
@@ -1535,6 +1551,10 @@ func handleSay(sess *network.GateSession, sd *SessionData, msg string) {
 	switch text[0] {
 	case '!':
 		if strings.HasPrefix(text, "!!") {
+			if setupCfg.CanShoutMsgLevel > 0 && int(sd.Player.Level) < setupCfg.CanShoutMsgLevel {
+				sendSystemMessage(sess, "等级不足，无法使用千里传音!")
+				return
+			}
 			broadcastCry(sd.Player, strings.TrimSpace(text[2:]))
 		} else {
 			broadcastGuildChat(sd.Player, strings.TrimSpace(text[1:]))

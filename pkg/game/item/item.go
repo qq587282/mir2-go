@@ -451,9 +451,11 @@ type ItemDrop struct {
 }
 
 const (
-	DefaultFloorItemLifetime = time.Hour
-	DefaultPickupProtect     = 2 * time.Minute
+	DefaultPickupProtect = 2 * time.Minute
 )
+
+// DefaultFloorItemLifetime 对应 g_Config.dwClearDropOnFloorItemTime（默认 1 小时）。
+var DefaultFloorItemLifetime = time.Hour
 
 // CanBePickedBy 判断掉落物是否可被指定玩家拾取（含归属保护期与过期检查）。
 func (d *ItemDrop) CanBePickedBy(playerID int32, now time.Time) bool {

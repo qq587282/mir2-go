@@ -1231,6 +1231,7 @@ Decoded (31 bytes): ...
 | 怪物喊话 | `Envir\MonSayMsg.txt` | 19 条（受击/死亡/击杀玩家/刷新） |
 | 滚动公告 | `Notice\LineNotice.txt` | 4 条，按 `m2server.linenoticeinterval`（默认 300 秒）轮流发送 |
 | 宝箱奖励 | `Envir\ItemBox.txt` | 已支持解析（宝箱名/物品名/类型/数量），按宝箱 Shape 归类 |
+| 全局参数 | `!Setup.txt` | 地面物品消失时间 480000ms、喊话等级 20、怪物倍率 10、城堡税率 5 |
 
 - 地图格式：52 字节 `TMapHeader` + 每格 12 字节 `TMapUnitInfo`（先 X 后 Y），与源码 `Envir.pas` 一致
 - `StdItems`/`Magic`/`Monster` 表通过 ADO 导出为 UTF-8 CSV：`envir/StdItem.txt`、`envir/Magic.txt`、`envir/Monster.txt`

@@ -49,6 +49,7 @@ test_out.txt
 *.txt
 !envir/**/*.txt
 !Castle/**/*.txt
+!Setup.txt
 
 # Real map files (large binaries, provided separately)
 maps/
