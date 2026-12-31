@@ -904,7 +904,15 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
 - `@Mob` 使用真实模板、注册 MonsterManager 并生成到正面格子
 - e2e 新增怪物击杀 `SM_DEATH`、寄售上架/列表/购买/到账验证
 
-## 53. 后续任务（按优先级）
+## 53. 行会创建/持久化（已完成）
+
+- 商人对话框 `@@buildguildnow` 创建行会：金币/名称/重名校验，`SM_BUILDGUILD_OK`、`SM_CHANGEGUILDNAME`
+- 行会成员加入与面板打开
+- 行会数据从数据库加载、创建/变更后保存、关闭时保存
+- 新增 GM `@AddGold` 与金币变化回调
+- e2e 覆盖行会创建、名称同步、面板、成员加入
+
+## 54. 后续任务（按优先级）
 
 ### P0 协议与基础数据
 

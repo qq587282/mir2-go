@@ -20,6 +20,7 @@ type setupConfig struct {
 	CastleTaxRate            int
 	HumanMaxGold             int32
 	ItemMaxStarCount         int
+	BuildGuildPrice          int32
 }
 
 var setupCfg = setupConfig{
@@ -29,6 +30,7 @@ var setupCfg = setupConfig{
 	CastleTaxRate:            5,
 	HumanMaxGold:             50000000,
 	ItemMaxStarCount:         20,
+	BuildGuildPrice:          1000000,
 }
 
 // loadSetupConfig 读取 !Setup.txt（INI，键值对）。
@@ -54,6 +56,7 @@ func loadSetupConfig(path string) {
 	setupCfg.CastleTaxRate = getInt("CASTLETAXRATE", setupCfg.CastleTaxRate)
 	setupCfg.HumanMaxGold = int32(getInt("HUMANMAXGOLD", int(setupCfg.HumanMaxGold)))
 	setupCfg.ItemMaxStarCount = getInt("ITEMMAXSTARCOUNT", setupCfg.ItemMaxStarCount)
+	setupCfg.BuildGuildPrice = int32(getInt("BUILDGUILD", int(setupCfg.BuildGuildPrice)))
 
 	if setupCfg.ClearDropOnFloorItemTime > 0 {
 		item.DefaultFloorItemLifetime = time.Duration(setupCfg.ClearDropOnFloorItemTime) * time.Millisecond

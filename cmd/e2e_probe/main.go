@@ -104,6 +104,7 @@ func main() {
 	runMultiClientTests(account, first)
 	runCombatTests(first.client, first)
 	runMapGateTests(first.client, first)
+	runGuildTests(account, first)
 
 	fmt.Println("--- reconnect to verify persistence ---")
 	first.client.close()
@@ -516,6 +517,40 @@ func runCombatTests(c *client, state *loginState) {
 		}
 	}
 	check(killed, "CM_HIT killed spawned monster and broadcast SM_DEATH")
+}
+
+func runGuildTests(account string, first *loginState) {
+	fmt.Println("--- guild create / open / add member ---")
+
+	charName := fmt.Sprintf("Gld%05d", time.Now().UnixNano()%100000)
+	third, err := fullLogin(account, charName)
+	if err != nil {
+		check(false, "guild test client login failed: %v", err)
+		return
+	}
+	defer third.client.close()
+
+	third.client.send(protocol.CM_SAY, 0, 0, 0, 0, "@AddGold 1000000")
+	third.client.collect(1200 * time.Millisecond)
+
+	guildName := fmt.Sprintf("G%05d", time.Now().UnixNano()%100000)
+	third.client.send(protocol.CM_MERCHANTDLGSELECT, noahNPCID, 0, 0, 0,
+		"@@buildguildnow\r"+guildName)
+	pkts := third.client.collect(2000 * time.Millisecond)
+	check(findPacket(pkts, protocol.SM_BUILDGUILD_OK) != nil, "guild created through merchant dialog")
+	check(findPacket(pkts, protocol.SM_CHANGEGUILDNAME) != nil, "guild name broadcast to founder")
+
+	third.client.send(protocol.CM_OPENGUILDDLG, 0, 0, 0, 0, "")
+	pkts = third.client.collect(1400 * time.Millisecond)
+	check(findPacket(pkts, protocol.SM_OPENGUILDDLG) != nil, "guild dialog opens for founder")
+
+	third.client.send(protocol.CM_GUILDADDMEMBER, 0, 0, 0, 0, first.char)
+	pkts = third.client.collect(1600 * time.Millisecond)
+	check(findPacket(pkts, protocol.SM_GUILDADDMEMBER_OK) != nil, "guild member added")
+
+	first.client.send(protocol.CM_OPENGUILDDLG, 0, 0, 0, 0, "")
+	pkts = first.client.collect(1400 * time.Millisecond)
+	check(findPacket(pkts, protocol.SM_OPENGUILDDLG) != nil, "added member can open guild dialog")
 }
 
 func runMapGateTests(c *client, state *loginState) {

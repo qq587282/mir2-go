@@ -823,6 +823,9 @@ func (p *Player) SendMessage(msg string) {
 // SendMessageToPlayer 由服务端注入，用于把系统消息发送给指定玩家。
 var SendMessageToPlayer func(player *Player, msg string)
 
+// SendGoldChanged 由服务端注入，用于 `@AddGold` 等命令同步金币变化。
+var SendGoldChanged func(player *Player, gold int32)
+
 // OnPlayerLevelUp 由服务端注入，用于触发升级脚本（QFunction @PlayLevelUp）。
 var OnPlayerLevelUp func(player *Player)
 

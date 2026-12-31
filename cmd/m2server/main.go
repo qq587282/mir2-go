@@ -20,6 +20,7 @@ import (
 	"github.com/mir2go/mir2/pkg/db"
 	"github.com/mir2go/mir2/pkg/game/actor"
 	"github.com/mir2go/mir2/pkg/game/event"
+	"github.com/mir2go/mir2/pkg/game/guild"
 	"github.com/mir2go/mir2/pkg/game/item"
 	gamemap "github.com/mir2go/mir2/pkg/game/map"
 	"github.com/mir2go/mir2/pkg/game/market"
@@ -129,10 +130,16 @@ func main() {
 	loadMapInfo()
 	initCastle()
 	initRobots()
+	loadGuilds()
 
 	actor.SendPacketToMap = broadcastToMap
 	actor.SendPacketToActor = sendPacketToActor
 	actor.SendMessageToPlayer = sendSystemMessageToPlayer
+	actor.SendGoldChanged = func(player *actor.Player, gold int32) {
+		if sess := findSession(player); sess != nil {
+			sendGoldChanged(sess, gold)
+		}
+	}
 	actor.OnMonsterSay = handleMonsterSay
 	initQFunctionHooks()
 
@@ -184,6 +191,7 @@ func main() {
 	saveMarketData()
 	saveDuelData()
 	saveCastle()
+	saveAllGuilds()
 	if database != nil {
 		database.Close()
 	}
@@ -1729,6 +1737,71 @@ func handleClickNPC(sess *network.GateSession, sd *SessionData, npcID int32, big
 	sendMerchantSay(sess, np.ID, np.Name, fmt.Sprintf("欢迎光临! 我是%s，需要什么帮助吗?", np.Name)+"<购买/@buy><出售/@sell>")
 }
 
+func handleBuildGuild(sess *network.GateSession, sd *SessionData, sel string) {
+	if sess == nil || sd == nil || sd.Player == nil {
+		return
+	}
+	player := sd.Player
+
+	fail := func(code int32) {
+		sendMessage(sess, protocol.SM_BUILDGUILD_FAIL, 0, 0, 0, code)
+	}
+
+	if player.GuildID != 0 {
+		fail(-1)
+		return
+	}
+	if setupCfg.BuildGuildPrice > 0 && player.Gold < setupCfg.BuildGuildPrice {
+		fail(-2)
+		return
+	}
+
+	name := ""
+	if parts := strings.SplitN(sel, "\r", 2); len(parts) == 2 {
+		name = strings.TrimSpace(parts[1])
+	}
+	if name == "" || len([]byte(name)) > 16 {
+		fail(0)
+		return
+	}
+	if guild.DefaultGuildManager.GetGuildByName(name) != nil {
+		fail(0)
+		return
+	}
+
+	g := guild.DefaultGuildManager.CreateGuild(player.Name, name)
+	if g == nil {
+		fail(0)
+		return
+	}
+
+	player.GuildID = g.ID
+	player.GuildRank = int(guild.GUILDRANK_LEADER)
+	player.Gold -= setupCfg.BuildGuildPrice
+	if player.Gold < 0 {
+		player.Gold = 0
+	}
+	sendGoldChanged(sess, player.Gold)
+	sendMessage(sess, protocol.SM_BUILDGUILD_OK, 0, 0, 0, g.ID)
+	sendChangeGuildName(sess, player, g)
+	saveAllGuilds()
+
+	logger.Info("Guild created", zap.String("guild", g.Name), zap.String("leader", player.Name))
+}
+
+func sendChangeGuildName(sess *network.GateSession, player *actor.Player, g *guild.TGuild) {
+	if sess == nil || player == nil || g == nil {
+		return
+	}
+	rankName := ""
+	if m := g.Members[player.Name]; m != nil {
+		rankName = m.RankName
+	}
+	msg := &protocol.TDefaultMessage{Ident: protocol.SM_CHANGEGUILDNAME}
+	data := append(msg.Pack(), encodeTextBody(g.Name+"/"+rankName)...)
+	sess.Send(network.EncodePacket(data))
+}
+
 func handleMerchantDlgSelect(sess *network.GateSession, sd *SessionData, npcID int32, body []byte) {
 	if sd == nil || sd.Player == nil {
 		return
@@ -1759,6 +1832,8 @@ func handleMerchantDlgSelect(sess *network.GateSession, sd *SessionData, npcID i
 		sendGoodsList(sess, sd)
 	case strings.EqualFold(label, "@sell"):
 		sendUserSellList(sess, sd)
+	case strings.EqualFold(label, "@@buildguildnow"):
+		handleBuildGuild(sess, sd, sel)
 	case strings.EqualFold(label, "@storage"), strings.EqualFold(label, "@bigstorage"):
 		sendMessage(sess, protocol.SM_SENDUSERSTORAGEITEM, 0, 0, 0, npcID)
 	case strings.EqualFold(label, "@getback"), strings.EqualFold(label, "@biggetback"):

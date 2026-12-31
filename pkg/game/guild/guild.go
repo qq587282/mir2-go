@@ -70,8 +70,16 @@ func (gm *TGuildManager) CreateGuild(leaderName, guildName string) *TGuild {
 		return nil
 	}
 
+	var nextID int32
+	for id := range gm.Guilds {
+		if id > nextID {
+			nextID = id
+		}
+	}
+	nextID++
+
 	guild := &TGuild{
-		ID:         int32(len(gm.Guilds) + 1),
+		ID:         nextID,
 		Name:       guildName,
 		Leader:     leaderName,
 		Members:    make(map[string]*TGuildMember),
@@ -95,6 +103,41 @@ func (gm *TGuildManager) CreateGuild(leaderName, guildName string) *TGuild {
 	gm.GuildsByName[guildName] = guild
 
 	return guild
+}
+
+func (gm *TGuildManager) AddLoadedGuild(guild *TGuild) bool {
+	if guild == nil || guild.Name == "" {
+		return false
+	}
+	gm.Mutex.Lock()
+	defer gm.Mutex.Unlock()
+
+	if _, exists := gm.GuildsByName[guild.Name]; exists {
+		return false
+	}
+	if guild.Members == nil {
+		guild.Members = make(map[string]*TGuildMember)
+	}
+	if guild.GuildWar == nil {
+		guild.GuildWar = make(map[string]time.Time)
+	}
+	if guild.MaxCount <= 0 {
+		guild.MaxCount = 50
+	}
+	if guild.Level <= 0 {
+		guild.Level = 1
+	}
+	if guild.RankList == nil {
+		guild.RankList = make([]string, 0, len(guild.Members))
+		for name := range guild.Members {
+			guild.RankList = append(guild.RankList, name)
+		}
+	}
+	guild.TotalCount = len(guild.Members)
+
+	gm.Guilds[guild.ID] = guild
+	gm.GuildsByName[guild.Name] = guild
+	return true
 }
 
 func (gm *TGuildManager) GetGuild(id int32) *TGuild {

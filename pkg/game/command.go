@@ -266,6 +266,15 @@ func (cm *CommandManager) RegisterCommands() {
 		Handler:     cmdChangeLuck,
 	})
 
+	cm.Register(&GameCommand{
+		Name:        "ADDGOLD",
+		Permission:  PermGM,
+		MinPerm:     10,
+		MaxPerm:     10,
+		Description: "增加玩家金币",
+		Handler:     cmdAddGold,
+	})
+
 	registerCastleCommands()
 }
 
@@ -524,6 +533,24 @@ func cmdChangeLuck(p *actor.Player, params []string) bool {
 	luck := int8(parseInt(params[0]))
 	p.AddAbility.Luck = luck
 	p.SendMessage("幸运值已设置为: " + params[0])
+	return true
+}
+
+func cmdAddGold(p *actor.Player, params []string) bool {
+	if len(params) < 1 {
+		p.SendMessage("用法: @AddGold 金币")
+		return false
+	}
+	amount := parseInt(params[0])
+	if amount <= 0 {
+		p.SendMessage("金币数量必须大于 0")
+		return false
+	}
+	p.Gold += int32(amount)
+	if actor.SendGoldChanged != nil {
+		actor.SendGoldChanged(p, p.Gold)
+	}
+	p.SendMessage("已增加金币: " + params[0])
 	return true
 }
 

@@ -1363,6 +1363,14 @@ mklink /J D:\code\mir2-go\maps "G:\...\Mir200\Map"
 - **寄售 e2e**：上架、双方列表、跨角色购买、买家背包到账均通过真实双连接验证
 - **GM `@Mob`**：改用真实怪物模板并生成到角色正面格子，便于测试与 GM 使用
 
+## 行会创建/持久化 (2026-12-31)
+
+- **行会创建**：商人对话框选择 `@@buildguildnow\r行会名`，校验金币（`!Setup.txt BuildGuild`，默认 1,000,000）、名称长度、重名，创建后发送 `SM_BUILDGUILD_OK`、`SM_CHANGEGUILDNAME` 并扣除金币
+- **行会成员**：`CM_GUILDADDMEMBER` 加入后成员可打开行会面板
+- **行会持久化**：启动时从数据库加载行会与成员，创建/解散/成员变更后保存；`saveAllGuilds` 在关闭时执行
+- **GM `@AddGold`**：增加金币并同步 `SM_GOLDCHANGED`，用于行会创建等测试
+- e2e 验证创建、名称同步、面板打开、成员加入
+
 ## 许可证
 
 MIT License - 详见 [LICENSE](LICENSE) 文件
