@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"go.uber.org/zap"
@@ -25,18 +26,22 @@ var (
 )
 
 type UserInfo struct {
-	sessionID  int
-	account    string
-	serverName string
-	selServer  bool
-	sockIndex  string
-	remoteIP   string
-	conn       net.Conn
+	sessionID      int
+	loginSessionID int
+	account        string
+	serverName     string
+	selServer      bool
+	sockIndex      string
+	remoteIP       string
+	conn           net.Conn
 }
 
 var (
-	userList  = make(map[int]*UserInfo)
-	userCount int
+	userList      = make(map[int]*UserInfo)
+	userListMutex sync.Mutex
+	userCount     int
+	sessionMutex  sync.Mutex
+	nextSessionID = 2
 )
 
 func init() {
@@ -95,8 +100,6 @@ func main() {
 
 	logger.Info("LoginSrv started", zap.String("addr", addr))
 
-	go connectToM2Server()
-
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
@@ -141,12 +144,14 @@ func handleClient(conn net.Conn) {
 		leftover = data
 	}
 
-	for _, user := range userList {
+	userListMutex.Lock()
+	for id, user := range userList {
 		if user.conn == conn {
-			delete(userList, user.sessionID)
+			delete(userList, id)
 			break
 		}
 	}
+	userListMutex.Unlock()
 	conn.Close()
 }
 
@@ -181,10 +186,6 @@ func handleNewConnection(conn net.Conn, data string) {
 
 	sessionID := 0
 	fmt.Sscanf(parts[0], "%d", &sessionID)
-	if sessionID >= userCount {
-		userCount = sessionID + 1
-	}
-
 	remoteIP := parts[1]
 	if len(parts) > 2 && parts[2] != "" {
 		remoteIP = parts[2]
@@ -197,220 +198,199 @@ func handleNewConnection(conn net.Conn, data string) {
 		conn:      conn,
 		selServer: false,
 	}
+	userListMutex.Lock()
+	if sessionID >= userCount {
+		userCount = sessionID + 1
+	}
 	userList[sessionID] = user
+	userListMutex.Unlock()
 
 	logger.Info("New session", zap.Int("id", sessionID), zap.String("ip", remoteIP))
-
-	sendServerName(conn, sessionID)
 }
 
 func handleDisconnect(conn net.Conn, data string) {
-	logger.Info("handleDisconnect", zap.String("data", data))
 	data = strings.TrimSuffix(data, "$")
 	sessionID := 0
 	fmt.Sscanf(data, "%d", &sessionID)
 
-	if user, ok := userList[sessionID]; ok {
-		logger.Info("User disconnected", zap.Int("id", sessionID), zap.String("account", user.account))
+	userListMutex.Lock()
+	if _, ok := userList[sessionID]; ok {
 		delete(userList, sessionID)
 	}
+	userListMutex.Unlock()
+	logger.Info("User disconnected", zap.Int("id", sessionID))
+}
+
+func selGateAddress() string {
+	ip := "127.0.0.1"
+	port := 7100
+	if cfg != nil {
+		if cfg.SelGate.IP != "" && cfg.SelGate.IP != "0.0.0.0" {
+			ip = cfg.SelGate.IP
+		}
+		if cfg.SelGate.Port > 0 {
+			port = cfg.SelGate.Port
+		}
+	}
+	return fmt.Sprintf("%s/%d", ip, port)
+}
+
+func nextLoginSessionID() int {
+	sessionMutex.Lock()
+	defer sessionMutex.Unlock()
+	if nextSessionID < 2 {
+		nextSessionID = 2
+	}
+	id := nextSessionID
+	nextSessionID++
+	return id
+}
+
+func sendServerPacket(conn net.Conn, sessionID int, msg *protocol.TDefaultMessage, bodyEncoded string) {
+	if conn == nil || msg == nil {
+		return
+	}
+	header := encode6Bit(msg.Pack())
+	packet := fmt.Sprintf("%%%d/#%s%s!$", sessionID, header, bodyEncoded)
+	if _, err := conn.Write([]byte(packet)); err != nil {
+		logger.Warn("Failed to send login packet", zap.Error(err))
+	}
+}
+
+func sendServerName(conn net.Conn, sessionID int) {
+	count := 0
+	var sb strings.Builder
+	if cfg != nil {
+		for _, srv := range cfg.LoginSrv.ServerList {
+			sb.WriteString(srv.Name)
+			sb.WriteString("/0/")
+			count++
+		}
+	}
+	msg := &protocol.TDefaultMessage{
+		Ident:  protocol.SM_SERVERNAME,
+		Series: uint16(count),
+	}
+	sendServerPacket(conn, sessionID, msg, encodeString(sb.String()))
+	logger.Info("Sent SM_SERVERNAME", zap.Int("count", count))
+}
+
+func handleSelectServer(conn net.Conn, user *UserInfo, serverName string) {
+	if user == nil {
+		return
+	}
+	user.selServer = true
+	user.serverName = serverName
+	if user.loginSessionID == 0 {
+		user.loginSessionID = nextLoginSessionID()
+	}
+	msg := &protocol.TDefaultMessage{
+		Ident: protocol.SM_SELECTSERVER_OK,
+		Recog: int32(user.loginSessionID),
+	}
+	body := fmt.Sprintf("%s/%d", selGateAddress(), user.loginSessionID)
+	sendServerPacket(conn, user.sessionID, msg, encodeString(body))
+	logger.Info("Sent SM_SELECTSERVER_OK", zap.String("server", serverName), zap.Int("session", user.loginSessionID))
+}
+
+func handleLogin(conn net.Conn, user *UserInfo, data string) {
+	if user == nil {
+		return
+	}
+	parts := strings.SplitN(data, "/", 2)
+	if len(parts) < 2 {
+		sendServerPacket(conn, user.sessionID, &protocol.TDefaultMessage{Ident: protocol.SM_PASSWD_FAIL, Recog: 3}, "")
+		return
+	}
+	account := strings.TrimSpace(parts[0])
+	password := parts[1]
+
+	result := 0
+	if database != nil {
+		acc, err := database.GetAccount(account)
+		if err != nil {
+			result = 1
+		} else if acc == nil {
+			if err = database.CreateAccount(account, password, account); err != nil {
+				result = 1
+			}
+		} else if acc.LoginPW != password {
+			result = 3
+		}
+	}
+
+	user.account = account
+	if result != 0 {
+		sendServerPacket(conn, user.sessionID, &protocol.TDefaultMessage{Ident: protocol.SM_PASSWD_FAIL, Recog: int32(result)}, "")
+		return
+	}
+
+	serverName := user.serverName
+	if serverName == "" && cfg != nil && len(cfg.LoginSrv.ServerList) > 0 {
+		serverName = cfg.LoginSrv.ServerList[0].Name
+		user.serverName = serverName
+	}
+	if user.loginSessionID == 0 {
+		user.loginSessionID = nextLoginSessionID()
+	}
+
+	msg := &protocol.TDefaultMessage{
+		Ident: protocol.SM_PASSOK_SELECTSERVER,
+	}
+	body := fmt.Sprintf("%s/%d", selGateAddress(), user.loginSessionID)
+	sendServerPacket(conn, user.sessionID, msg, encodeString(body))
+	logger.Info("Login ok", zap.String("account", account), zap.Int("session", user.loginSessionID))
 }
 
 func handleClientMessage(conn net.Conn, data string) {
 	slashIdx := strings.Index(data, "/")
 	if slashIdx < 0 {
-		logger.Warn("No slash found in data", zap.String("data", data))
 		return
 	}
-
 	sessionID := 0
 	fmt.Sscanf(data[:slashIdx], "%d", &sessionID)
-
 	packet := data[slashIdx+1:]
-	if len(packet) > 0 && packet[0] == '/' {
-		packet = packet[1:]
-	}
-	logger.Debug("Client packet", zap.Int("session", sessionID), zap.String("packet", packet))
 
-	user, ok := userList[sessionID]
-	if !ok {
-		logger.Warn("Session not found", zap.Int("session", sessionID))
+	userListMutex.Lock()
+	user := userList[sessionID]
+	userListMutex.Unlock()
+	if user == nil {
 		return
 	}
-
-	if strings.HasPrefix(packet, "#") && strings.HasSuffix(packet, "!") {
-		packet = packet[1 : len(packet)-1]
-	}
-
 	processClientMessage(conn, user, packet)
 }
 
 func processClientMessage(conn net.Conn, user *UserInfo, packet string) {
-	if len(packet) < 1 {
+	if user == nil {
 		return
 	}
-
-	sessionIDChar := packet[0]
-	encoded := packet[1:]
-
-	raw := decode6Bit(encoded)
-
-	if len(raw) < protocol.SizeDefaultMessage {
-		logger.Debug("Decoded data too short", zap.Int("len", len(raw)))
+	packet = strings.TrimPrefix(packet, "#")
+	packet = strings.TrimSuffix(packet, "!")
+	if len(packet) < 1+protocol.DEFBLOCKSIZE {
 		return
 	}
-
-	ident := binary.LittleEndian.Uint16(raw[4:6])
-	var body string
-	if len(raw) > protocol.SizeDefaultMessage {
-		body = string(raw[protocol.SizeDefaultMessage:])
+	packet = packet[1:] // strip client session code digit
+	headerBytes := decode6Bit(packet[:protocol.DEFBLOCKSIZE])
+	if len(headerBytes) < protocol.SizeDefaultMessage {
+		return
 	}
+	msg := protocol.UnpackDefaultMessage(headerBytes)
+	if msg == nil {
+		return
+	}
+	body := packet[protocol.DEFBLOCKSIZE:]
 
-	logger.Info("Message", zap.String("sessionChar", string(sessionIDChar)), zap.Uint16("ident", ident), zap.String("body", body))
-
-	switch ident {
-	case 107, 100:
-		logger.Info("CM_QUERYSERVERNAME")
+	switch msg.Ident {
+	case 107: // CM_QUERYSERVERNAME
 		sendServerName(conn, user.sessionID)
-	case 104:
-		logger.Info("CM_SELECTSERVER", zap.String("server", body))
-		user.selServer = true
-		user.serverName = body
-		handleSelectServer(conn, user, body)
-	case 2001:
-		logger.Info("CM_IDPASSWORD", zap.String("account", body))
-		handleLogin(conn, user, body)
+	case 104: // CM_SELECTSERVER
+		serverName := decodeString(body)
+		handleSelectServer(conn, user, serverName)
+	case 2001: // CM_IDPASSWORD
+		handleLogin(conn, user, decodeString(body))
 	default:
-		logger.Debug("Unknown ident", zap.Uint16("ident", ident))
+		logger.Debug("LoginSrv unhandled ident", zap.Uint16("ident", msg.Ident))
 	}
-}
-
-func sendServerName(conn net.Conn, sessionID int) {
-	serverCount := len(cfg.LoginSrv.ServerList)
-	if serverCount == 0 {
-		serverCount = 1
-	}
-
-	var serverInfo string
-	for i, srv := range cfg.LoginSrv.ServerList {
-		if i > 0 {
-			serverInfo += "/"
-		}
-		serverInfo += srv.Name + "/0"
-	}
-
-	if serverInfo == "" {
-		serverInfo = "Server1/0"
-	}
-
-	msg := make([]byte, 12)
-	binary.LittleEndian.PutUint32(msg[0:4], 0)
-	binary.LittleEndian.PutUint16(msg[4:6], 537)
-	binary.LittleEndian.PutUint16(msg[6:8], 0)
-	binary.LittleEndian.PutUint16(msg[8:10], 0)
-	binary.LittleEndian.PutUint16(msg[10:12], uint16(serverCount))
-
-	msgEncoded := encode6Bit(msg)
-	bodyEncoded := encodeString(serverInfo)
-
-	packet := fmt.Sprintf("#%d%s%s!", sessionID, msgEncoded, bodyEncoded)
-	sendToClient(conn, sessionID, packet)
-
-	logger.Info("Sent SM_SERVERNAME", zap.String("servers", serverInfo))
-}
-
-func sendToClient(conn net.Conn, sessionID int, packet string) {
-	msg := fmt.Sprintf("%%%d/%s$", sessionID, packet)
-	conn.Write([]byte(msg))
-	logger.Debug("Sent to client", zap.String("msg", msg))
-}
-
-func handleSelectServer(conn net.Conn, user *UserInfo, serverName string) {
-	var srv config.ServerInfo
-	found := false
-	for _, s := range cfg.LoginSrv.ServerList {
-		if s.Name == serverName {
-			srv = s
-			found = true
-			break
-		}
-	}
-
-	if !found {
-		srv = cfg.LoginSrv.ServerList[0]
-	}
-
-	addr := fmt.Sprintf("%s:%d", srv.IP, srv.Port)
-
-	msg := make([]byte, 12)
-	binary.LittleEndian.PutUint16(msg[4:6], 530)
-
-	response := make([]byte, 4+len(addr))
-	binary.LittleEndian.PutUint32(response[0:4], 0)
-	copy(response[4:], []byte(addr))
-
-	data := make([]byte, len(msg)+len(response))
-	copy(data, msg)
-	copy(data[len(msg):], response)
-
-	encoded := encode6Bit(data)
-	packet := fmt.Sprintf("#%d%s!", user.sessionID, encoded)
-	sendToClient(conn, user.sessionID, packet)
-
-	logger.Info("Sent SM_SELECTSERVER_OK", zap.String("addr", addr))
-}
-
-func handleLogin(conn net.Conn, user *UserInfo, data string) {
-	parts := strings.Split(data, "/")
-	if len(parts) < 2 {
-		return
-	}
-
-	account := parts[0]
-	password := parts[1]
-
-	logger.Info("Login attempt", zap.String("account", account))
-
-	var result byte = 0x00
-
-	if database != nil {
-		acc, err := database.GetAccount(account)
-		if err != nil {
-			logger.Error("Failed to get account", zap.Error(err))
-			result = 0x01
-		} else if acc == nil {
-			result = 0x02
-		} else if acc.LoginPW != password {
-			result = 0x03
-		} else {
-			result = 0x00
-		}
-	}
-
-	user.account = account
-
-	sendLoginResult(conn, user.sessionID, result)
-
-	if result == 0x00 && user.serverName != "" {
-		go sendSessionToM2Server(account, user.sessionID, user.serverName)
-	}
-}
-
-func sendLoginResult(conn net.Conn, sessionID int, result byte) {
-	count := len(cfg.LoginSrv.ServerList)
-	if count == 0 {
-		count = 1
-	}
-
-	msg := make([]byte, 12)
-	binary.LittleEndian.PutUint16(msg[4:6], 529)
-	binary.LittleEndian.PutUint16(msg[10:12], uint16(count))
-
-	encoded := encode6Bit(msg)
-	packet := fmt.Sprintf("#%d%s!", sessionID, encoded)
-	sendToClient(conn, sessionID, packet)
-
-	logger.Info("Sent login result", zap.String("result", fmt.Sprintf("%d", result)))
 }
 
 func connectToM2Server() {

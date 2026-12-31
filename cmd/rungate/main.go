@@ -80,8 +80,9 @@ func main() {
 }
 
 type ClientSession struct {
-	m2Conn  net.Conn
-	pending [][]byte
+	m2Conn   net.Conn
+	pending  [][]byte
+	gotFirst bool
 }
 
 var (
@@ -240,7 +241,7 @@ func forwardM2ToClient(sess *network.GateSession, conn net.Conn) {
 					continue
 				}
 				encodedHeader := encode6Bit(clientData[:protocol.SizeDefaultMessage])
-				packet := "#1" + encodedHeader + string(clientData[protocol.SizeDefaultMessage:]) + "!"
+				packet := "#" + encodedHeader + string(clientData[protocol.SizeDefaultMessage:]) + "!"
 				fmt.Printf("!!! Session %d: forwarding to client: %s !!!\n", sess.SessionID, packet)
 				sess.Send([]byte(packet))
 
@@ -280,8 +281,8 @@ func onRunMessage(sess *network.GateSession, data []byte) {
 		}
 
 		sessionCode := int(dataStr[1] - '0')
-		if sessionCode != 1 {
-			fmt.Printf("!!! Session %d: wrong session code %d !!!\n", sess.SessionID, sessionCode)
+		if sessionCode < 1 || sessionCode > 9 {
+			fmt.Printf("!!! Session %d: invalid session code %d !!!\n", sess.SessionID, sessionCode)
 			return
 		}
 
@@ -292,6 +293,25 @@ func onRunMessage(sess *network.GateSession, data []byte) {
 		}
 
 		encoded := dataStr[2:idx]
+
+		sessionsMutex.RLock()
+		cs, ok := clientSessions[sess.SessionID]
+		sessionsMutex.RUnlock()
+		if !ok || cs == nil {
+			fmt.Printf("!!! Session %d: no client session found !!!\n", sess.SessionID)
+			return
+		}
+
+		if !cs.gotFirst {
+			if full := decode6Bit(encoded); len(full) >= 2 && strings.HasPrefix(string(full), "**") {
+				cs.gotFirst = true
+				fmt.Printf("!!! Session %d: RunLogin received: %s !!!\n", sess.SessionID, string(full))
+				forwardRawToM2(sess, cs, full)
+				return
+			}
+			cs.gotFirst = true
+		}
+
 		if len(encoded) < protocol.DEFBLOCKSIZE {
 			fmt.Printf("!!! Session %d: message too short (need at least %d encoded chars) !!!\n", sess.SessionID, protocol.DEFBLOCKSIZE)
 			return
@@ -312,15 +332,6 @@ func onRunMessage(sess *network.GateSession, data []byte) {
 
 		ident := binary.LittleEndian.Uint16(decoded[4:6])
 		fmt.Printf("!!! Session %d: ident=%d !!!\n", sess.SessionID, ident)
-
-		sessionsMutex.RLock()
-		cs, ok := clientSessions[sess.SessionID]
-		sessionsMutex.RUnlock()
-
-		if !ok || cs == nil {
-			fmt.Printf("!!! Session %d: no client session found !!!\n", sess.SessionID)
-			return
-		}
 
 		sessionsMutex.Lock()
 		conn := cs.m2Conn
@@ -364,6 +375,34 @@ func onRunMessage(sess *network.GateSession, data []byte) {
 	}
 
 	fmt.Printf("!!! Session %d: non-# message, len=%d !!!\n", sess.SessionID, len(data))
+}
+
+func forwardRawToM2(sess *network.GateSession, cs *ClientSession, data []byte) {
+	sessionsMutex.Lock()
+	conn := cs.m2Conn
+	if conn == nil {
+		cs.pending = append(cs.pending, data)
+		sessionsMutex.Unlock()
+		fmt.Printf("!!! Session %d: M2Server not connected, queuing RunLogin (%d) !!!\n", sess.SessionID, len(cs.pending))
+		return
+	}
+	sessionsMutex.Unlock()
+
+	msgHeader := protocol.TMsgHeader{
+		Code:          protocol.RUNGATECODE,
+		Socket:        int32(sess.SessionID),
+		GSocketIdx:    0,
+		Ident:         protocol.GM_DATA,
+		UserListIndex: 0,
+		Length:        int32(len(data)),
+	}
+	headerData := msgHeader.Pack()
+	packet := make([]byte, len(headerData)+len(data))
+	copy(packet, headerData)
+	copy(packet[len(headerData):], data)
+	if _, err := conn.Write(packet); err != nil {
+		fmt.Printf("!!! Session %d: Failed to forward RunLogin: %v !!!\n", sess.SessionID, err)
+	}
 }
 
 func encode6Bit(data []byte) string {

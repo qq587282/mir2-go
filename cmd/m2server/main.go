@@ -174,11 +174,6 @@ func main() {
 		zap.Int("sessions", server.GetSessionCount()),
 	)
 
-	go func() {
-		time.Sleep(2 * time.Second)
-		handleLoginServerConnection(cfg)
-	}()
-
 	go gameLoop()
 
 	sigChan := make(chan os.Signal, 1)
@@ -366,6 +361,11 @@ func onMessage(sess *network.GateSession, data []byte) {
 		}
 	}
 
+	if strings.HasPrefix(string(data), "**") {
+		handleRunLogin(sess, ensureSession(sess), string(data))
+		return
+	}
+
 	msg := protocol.UnpackDefaultMessage(data)
 	if msg == nil {
 		return
@@ -410,6 +410,10 @@ func handleGM_CLOSE(sess *network.GateSession, header *protocol.TMsgHeader) {
 }
 
 func handleGM_DATA(sess *network.GateSession, header *protocol.TMsgHeader, data []byte) {
+	if strings.HasPrefix(string(data), "**") {
+		handleRunLogin(sess, ensureSession(sess), string(data))
+		return
+	}
 	if len(data) < protocol.SizeDefaultMessage {
 		logger.Debug("Client data too short", zap.Int("len", len(data)))
 		return
@@ -718,42 +722,64 @@ func handleMessage(sess *network.GateSession, ident, param, tag, series uint16, 
 	}
 }
 
-func handleQueryChar(sess *network.GateSession, sd *SessionData, body []byte) {
-	SessionMapLock.RLock()
-	account := SessionMap[int(sess.SessionID)]
-	SessionMapLock.RUnlock()
+func accountFromBody(body []byte) string {
+	text := decodeClientText(body)
+	if text == "" {
+		return ""
+	}
+	if idx := strings.Index(text, "/"); idx >= 0 {
+		return strings.TrimSpace(text[:idx])
+	}
+	return strings.TrimSpace(text)
+}
 
+func ensureAccount(account string) *db.Account {
+	if database == nil || account == "" {
+		return nil
+	}
+	acc, err := database.GetAccount(account)
+	if err != nil || acc != nil {
+		return acc
+	}
+	if err = database.CreateAccount(account, "", account); err != nil {
+		logger.Warn("Failed to create account", zap.String("account", account), zap.Error(err))
+		return nil
+	}
+	acc, _ = database.GetAccount(account)
+	return acc
+}
+
+func handleQueryChar(sess *network.GateSession, sd *SessionData, body []byte) {
+	account := accountFromBody(body)
+	if account == "" {
+		SessionMapLock.RLock()
+		account = SessionMap[int(sess.SessionID)]
+		SessionMapLock.RUnlock()
+	}
 	if account == "" {
 		account = "testuser123"
 	}
+	if sd != nil {
+		sd.Account = account
+	}
 
 	if database != nil {
-		acc, err := database.GetAccount(account)
-		if err == nil && acc != nil {
+		if acc := ensureAccount(account); acc != nil {
 			characters, err := database.GetCharactersByAccount(acc.AccountID)
-			if err == nil && len(characters) > 0 {
+			if err == nil {
 				sendCharList(sess, characters)
 				return
 			}
 		}
 	}
-
-	sendCharList(sess, []*db.Character{{
-		Name:    account + "_char",
-		Job:     0,
-		Hair:    2,
-		Level:   1,
-		Gender:  0,
-		MapName: "0",
-	}})
+	sendCharList(sess, nil)
 }
 
 // sendCharList 按源码格式发送 SM_QUERYCHR：`[*]名字/职业/发型/等级/性别/`。
 func sendCharList(sess *network.GateSession, characters []*db.Character) {
-	if len(characters) == 0 {
+	if sess == nil {
 		return
 	}
-
 	var body []byte
 	for _, char := range characters {
 		if char == nil {
@@ -761,9 +787,6 @@ func sendCharList(sess *network.GateSession, characters []*db.Character) {
 		}
 		body = append(body, []byte(fmt.Sprintf("%s/%d/%d/%d/%d/",
 			char.Name, char.Job, char.Hair, char.Level, char.Gender))...)
-	}
-	if len(body) == 0 {
-		return
 	}
 
 	msg := &protocol.TDefaultMessage{
@@ -828,7 +851,14 @@ func sendTestCharInfo(sess *network.GateSession, account string) {
 }
 
 func handleNewChar(sess *network.GateSession, sd *SessionData, body []byte) {
-	if sd == nil || sd.Account == "" {
+	if sd == nil {
+		sendMessage(sess, protocol.SM_NEWCHR_FAIL, 0, 0, 0, 0)
+		return
+	}
+	if account := accountFromBody(body); account != "" {
+		sd.Account = account
+	}
+	if sd.Account == "" {
 		sendMessage(sess, protocol.SM_NEWCHR_FAIL, 0, 0, 0, 0)
 		return
 	}
@@ -860,15 +890,16 @@ func handleNewChar(sess *network.GateSession, sd *SessionData, body []byte) {
 	}
 
 	if database != nil {
-		acc, _ := database.GetAccount(sd.Account)
-		if acc != nil {
-			newChar.AccountID = acc.AccountID
-			err := database.CreateCharacter(newChar)
-			if err != nil {
-				logger.Error("Failed to create character", zap.Error(err))
-				sendMessage(sess, protocol.SM_NEWCHR_FAIL, 0, 0, 0, 0)
-				return
-			}
+		acc := ensureAccount(sd.Account)
+		if acc == nil {
+			sendMessage(sess, protocol.SM_NEWCHR_FAIL, 0, 0, 0, 0)
+			return
+		}
+		newChar.AccountID = acc.AccountID
+		if err := database.CreateCharacter(newChar); err != nil {
+			logger.Error("Failed to create character", zap.Error(err))
+			sendMessage(sess, protocol.SM_NEWCHR_FAIL, 0, 0, 0, 0)
+			return
 		}
 	}
 
@@ -876,7 +907,7 @@ func handleNewChar(sess *network.GateSession, sd *SessionData, body []byte) {
 }
 
 func handleDelChar(sess *network.GateSession, sd *SessionData, body []byte) {
-	if sd == nil || sd.Account == "" {
+	if sd == nil {
 		sendMessage(sess, protocol.SM_DELCHR_FAIL, 0, 0, 0, 0)
 		return
 	}
@@ -902,50 +933,46 @@ func handleDelChar(sess *network.GateSession, sd *SessionData, body []byte) {
 }
 
 func handleSelChar(sess *network.GateSession, sd *SessionData, body []byte) {
-	logger.Info("handleSelChar called", zap.Int32("session", sess.SessionID), zap.Int("bodyLen", len(body)))
-
-	if sd == nil {
-		logger.Warn("SessionData is nil")
-		sendMessage(sess, protocol.SM_STARTFAIL, 0, 0, 0, 0)
+	if sess == nil || sd == nil {
+		if sess != nil {
+			sendMessage(sess, protocol.SM_STARTFAIL, 0, 0, 0, 0)
+		}
 		return
 	}
-
-	if len(body) == 0 {
-		logger.Warn("Body empty")
-		sendMessage(sess, protocol.SM_STARTFAIL, 0, 0, 0, 0)
-		return
-	}
-
 	name := parseCharName(body)
 	if name == "" {
-		logger.Warn("Character name empty")
 		sendMessage(sess, protocol.SM_STARTFAIL, 0, 0, 0, 0)
 		return
 	}
-	logger.Info("Selecting character", zap.String("name", name))
-
-	var char *db.Character
 	if database != nil {
-		char, _ = database.GetCharacterByName(name)
+		ch, err := database.GetCharacterByName(name)
+		if err != nil || ch == nil {
+			sendMessage(sess, protocol.SM_STARTFAIL, 0, 0, 0, 0)
+			return
+		}
 	}
 
-	if char == nil {
-		logger.Info("Character not found, creating temp character", zap.String("name", name))
-		startX, startY := 289, 618
-		if x, y, ok := randomStartPoint("0"); ok {
-			startX, startY = x, y
+	ip := "127.0.0.1"
+	port := 7200
+	if cfg != nil {
+		if cfg.RunGate.IP != "" && cfg.RunGate.IP != "0.0.0.0" {
+			ip = cfg.RunGate.IP
 		}
-		char = &db.Character{
-			Name:    name,
-			Job:     0,
-			Gender:  0,
-			Level:   1,
-			MapName: "0",
-			X:       startX,
-			Y:       startY,
-			HP:      100,
-			MP:      100,
+		if cfg.RunGate.Port > 0 {
+			port = cfg.RunGate.Port
 		}
+	}
+
+	msg := &protocol.TDefaultMessage{Ident: protocol.SM_STARTPLAY}
+	data := append(msg.Pack(), encodeTextBody(fmt.Sprintf("%s/%d", ip, port))...)
+	sess.Send(network.EncodePacket(data))
+	logger.Info("Sent SM_STARTPLAY", zap.String("char", name), zap.String("rungate", ip), zap.Int("port", port))
+}
+
+// startPlayerSession 在 RunGate 登录验证通过后创建玩家并发送完整登录序列。
+func startPlayerSession(sess *network.GateSession, sd *SessionData, char *db.Character) {
+	if sess == nil || sd == nil || char == nil {
+		return
 	}
 
 	player := actor.NewPlayer(0, char.Name)
@@ -971,9 +998,8 @@ func handleSelChar(sess *network.GateSession, sd *SessionData, body []byte) {
 	logger.Info("Player created", zap.String("name", player.Name), zap.Int32("ID", player.ID))
 
 	if database != nil {
-		data, _ := database.LoadPlayerData(char.CharID)
-		if len(data) > 0 {
-			logger.Debug("Loaded player data", zap.String("name", name))
+		if data, err := database.LoadPlayerData(char.CharID); err == nil && len(data) > 0 {
+			logger.Debug("Loaded player data", zap.String("name", char.Name))
 		}
 	}
 
@@ -984,8 +1010,6 @@ func handleSelChar(sess *network.GateSession, sd *SessionData, body []byte) {
 		m.AddPlayer(player)
 	}
 
-	logger.Info("Sending login messages")
-
 	newMapMsg := &protocol.TDefaultMessage{
 		Ident:  protocol.SM_NEWMAP,
 		Recog:  player.ID,
@@ -995,28 +1019,75 @@ func handleSelChar(sess *network.GateSession, sd *SessionData, body []byte) {
 	}
 	newMapData := append(newMapMsg.Pack(), encodeTextBody(player.MapName)...)
 	sess.Send(network.EncodePacket(newMapData))
-	logger.Info("Sent SM_NEWMAP")
 
 	sendServerVersion(sess)
 
-	logger.Info("Sending char base info")
 	sendCharBaseInfo(sess, player)
 	sendSubAbility(sess, player)
 	sendUseItems(sess, player)
-
 	sendMagicList(sess, player)
-
 	sendMapInfo(sess, player)
-
 	sendBagItems(sess, player)
 	sendHealth(sess, player)
 	sendWeight(sess, player)
-
 	sendMapObjects(sess, player)
 
 	triggerLogin(player)
 
-	logger.Info("handleSelChar completed")
+	logger.Info("Player logged in", zap.String("name", player.Name))
+}
+
+// handleRunLogin 处理 RunGate 转发的客户端 RunLogin 认证串（**账号/角色/...）。
+func handleRunLogin(sess *network.GateSession, sd *SessionData, raw string) {
+	if sess == nil {
+		return
+	}
+	if sd == nil {
+		sd = ensureSession(sess)
+	}
+	text := strings.TrimPrefix(raw, "**")
+	parts := strings.Split(text, "/")
+	if len(parts) < 2 {
+		logger.Warn("Invalid RunLogin", zap.String("raw", raw))
+		return
+	}
+	account := strings.TrimSpace(parts[0])
+	charName := strings.TrimSpace(parts[1])
+	if len(parts) >= 4 {
+		n1, err1 := strconv.ParseInt(strings.TrimSpace(parts[2]), 10, 64)
+		n2, err2 := strconv.ParseInt(strings.TrimSpace(parts[3]), 10, 64)
+		if err1 == nil && err2 == nil && (n1^0x3EB2C5CC) != (n2^0x54B163FD) {
+			logger.Warn("RunLogin certification mismatch", zap.String("account", account))
+		}
+	}
+	sd.Account = account
+
+	var char *db.Character
+	if database != nil {
+		ch, err := database.GetCharacterByName(charName)
+		if err != nil || ch == nil {
+			logger.Warn("RunLogin character not found", zap.String("char", charName))
+			sendMessage(sess, protocol.SM_STARTFAIL, 0, 0, 0, 0)
+			return
+		}
+		char = ch
+	} else {
+		startX, startY := 289, 618
+		if x, y, ok := randomStartPoint("0"); ok {
+			startX, startY = x, y
+		}
+		char = &db.Character{
+			Name:    charName,
+			Level:   1,
+			MapName: "0",
+			X:       startX,
+			Y:       startY,
+			HP:      100,
+			MP:      100,
+		}
+	}
+
+	startPlayerSession(sess, sd, char)
 }
 
 func handleTurn(sess *network.GateSession, sd *SessionData, param, tag uint16) {

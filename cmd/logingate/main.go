@@ -8,6 +8,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mir2go/mir2/pkg/config"
@@ -28,12 +29,13 @@ type Session struct {
 }
 
 var (
-	cfg          *config.ServerConfig
-	sessions     = make(map[int]*Session)
-	sessionIndex int
-	logFile      *os.File
-	writeLog     func(string)
-	loginSrvConn net.Conn
+	cfg           *config.ServerConfig
+	sessions      = make(map[int]*Session)
+	sessionsMutex sync.Mutex
+	sessionIndex  int
+	logFile       *os.File
+	writeLog      func(string)
+	loginSrvConn  net.Conn
 )
 
 func init() {
@@ -94,6 +96,7 @@ func main() {
 
 func readFromLoginSrv() {
 	buf := make([]byte, 8192)
+	leftover := ""
 	for {
 		if loginSrvConn == nil {
 			break
@@ -105,54 +108,60 @@ func readFromLoginSrv() {
 			break
 		}
 
-		data := string(buf[:n])
+		leftover += string(buf[:n])
 		writeLog("From LoginSrv RAW: " + string(buf[:n]))
-		writeLog("From LoginSrv: " + data)
 
-		parseAndForwardToClient(data)
+		leftover = parseAndForwardToClient(leftover)
 	}
 }
 
-func parseAndForwardToClient(data string) {
-	for len(data) > 0 {
-		idx := strings.Index(data, "!")
+// parseAndForwardToClient 解析 LoginSrv 以 '%' 开头、'$' 结尾的帧，返回未完成的剩余数据。
+func parseAndForwardToClient(data string) string {
+	for {
+		idx := strings.Index(data, "$")
 		if idx < 0 {
-			break
+			return data
 		}
-
-		packet := data[:idx+1]
+		frame := data[:idx]
 		data = data[idx+1:]
-
-		if len(packet) < 2 {
+		if len(frame) < 2 {
 			continue
 		}
 
-		if packet[0] == '%' {
-			slashIdx := strings.Index(packet[1:], "/")
+		if frame[0] == '%' {
+			slashIdx := strings.Index(frame[1:], "/")
 			if slashIdx < 0 {
 				continue
 			}
+			sessionIdx, _ := strconv.Atoi(frame[1 : 1+slashIdx])
+			msg := frame[2+slashIdx:]
+			if !strings.HasSuffix(msg, "!") {
+				msg += "!"
+			}
 
-			sessionIdx, _ := strconv.Atoi(packet[1:slashIdx])
-			msg := packet[slashIdx+1:]
-
+			sessionsMutex.Lock()
 			session := sessions[sessionIdx]
+			sessionsMutex.Unlock()
 			if session != nil && session.conn != nil {
 				session.conn.Write([]byte(msg))
 				writeLog(fmt.Sprintf("Forwarded to client %d: %s", sessionIdx, msg))
 			}
-		} else if packet[0] == '#' {
-			slashIdx := strings.Index(packet[1:], "/")
+		} else if frame[0] == '#' {
+			slashIdx := strings.Index(frame[1:], "/")
 			if slashIdx < 0 {
 				continue
 			}
+			sessionIdx, _ := strconv.Atoi(frame[1 : 1+slashIdx])
+			msg := frame[1:]
+			if !strings.HasSuffix(msg, "!") {
+				msg += "!"
+			}
 
-			sessionIdx, _ := strconv.Atoi(packet[1 : slashIdx+1])
-			msg := packet[slashIdx+2 : len(packet)-1]
-
+			sessionsMutex.Lock()
 			session := sessions[sessionIdx]
+			sessionsMutex.Unlock()
 			if session != nil && session.conn != nil {
-				session.conn.Write([]byte(packet))
+				session.conn.Write([]byte(msg))
 				writeLog(fmt.Sprintf("Forwarded to client %d: %s", sessionIdx, msg))
 			}
 		}
@@ -170,12 +179,16 @@ func handleClient(conn net.Conn) {
 		index:    sessionIdx,
 		remoteIP: conn.RemoteAddr().String(),
 	}
+	sessionsMutex.Lock()
 	sessions[sessionIdx] = session
+	sessionsMutex.Unlock()
 
 	writeLog(fmt.Sprintf("Client %d connected: %s", sessionIdx, conn.RemoteAddr().String()))
 
 	defer func() {
+		sessionsMutex.Lock()
 		delete(sessions, sessionIdx)
+		sessionsMutex.Unlock()
 	}()
 
 	notifyLoginSrvConnect(sessionIdx, session.remoteIP)

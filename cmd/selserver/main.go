@@ -1,22 +1,26 @@
 package main
 
 import (
+	"encoding/binary"
 	"flag"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"go.uber.org/zap"
 
 	"github.com/mir2go/mir2/pkg/config"
-	"github.com/mir2go/mir2/pkg/network"
+	"github.com/mir2go/mir2/pkg/protocol"
 )
 
 var (
 	logger     *zap.Logger
-	server     *network.GateServer
 	configFile string
+	cfg        *config.ServerConfig
 )
 
 func init() {
@@ -26,108 +30,179 @@ func init() {
 func main() {
 	flag.Parse()
 
-	zapLogger, _ := zap.NewProduction()
-	logger = zapLogger
+	zapConfig := zap.NewProductionConfig()
+	zapConfig.OutputPaths = []string{"stdout", "selgate.log"}
+	zapConfig.ErrorOutputPaths = []string{"stderr", "selgate.log"}
+	logger, _ = zapConfig.Build()
 	defer logger.Sync()
 
-	logger.Info("Starting SelGate...")
-
-	cfg, err := config.LoadConfig(configFile)
-	if err != nil {
-		logger.Warn("Failed to load config, using default", zap.Error(err))
+	var err error
+	cfg, err = config.LoadConfig(configFile)
+	if err != nil || cfg == nil {
+		logger.Warn("Failed to load config, using defaults", zap.Error(err))
 		cfg = config.GetDefaultConfig()
 	}
 
 	addr := fmt.Sprintf("%s:%d", cfg.SelGate.IP, cfg.SelGate.Port)
-	server = network.NewGateServer(addr, logger)
-	server.MaxSessions = cfg.SelGate.MaxConn
-	server.OnConnect = onConnect
-	server.OnDisconnect = onDisconnect
-	server.OnMessage = onSelMessage
-
-	if err := server.Start(); err != nil {
-		logger.Error("Failed to start SelGate", zap.Error(err))
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		logger.Error("Failed to listen", zap.String("addr", addr), zap.Error(err))
 		os.Exit(1)
 	}
 
-	logger.Info("SelGate started",
-		zap.String("addr", addr),
-		zap.Int("maxconn", cfg.SelGate.MaxConn),
-	)
+	logger.Info("SelGate started", zap.String("addr", addr))
 
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
+
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				logger.Warn("Accept failed", zap.Error(err))
+				continue
+			}
+			go handleSelClient(conn)
+		}
+	}()
+
 	<-sigChan
-
-	logger.Info("Shutting down SelGate...")
-	server.Stop()
+	_ = listener.Close()
 }
 
-func onConnect(sess *network.GateSession) {
-	logger.Info("Client connected to SelGate",
-		zap.String("addr", sess.Addr),
-		zap.Int32("session", sess.SessionID),
-	)
+func m2ServerAddr() string {
+	ip := "127.0.0.1"
+	port := 6000
+	if cfg != nil {
+		if cfg.M2Server.IP != "" && cfg.M2Server.IP != "0.0.0.0" {
+			ip = cfg.M2Server.IP
+		}
+		if cfg.M2Server.Port > 0 {
+			port = cfg.M2Server.Port
+		}
+	}
+	return fmt.Sprintf("%s:%d", ip, port)
 }
 
-func onDisconnect(sess *network.GateSession) {
-	logger.Info("Client disconnected from SelGate",
-		zap.String("addr", sess.Addr),
-		zap.Int32("session", sess.SessionID),
-	)
+func encode6Bit(data []byte) string {
+	return protocol.EncodeBuffer(data)
 }
 
-func onSelMessage(sess *network.GateSession, data []byte) {
-	if len(data) < 2 {
+func decode6Bit(s string) []byte {
+	data, err := protocol.DecodeBuffer(s)
+	if err != nil {
+		return nil
+	}
+	return data
+}
+
+// handleSelClient 桥接官方 SelGate 客户端协议到 M2Server 角色查询/选择接口。
+func handleSelClient(client net.Conn) {
+	defer client.Close()
+	logger.Info("SelGate client connected", zap.String("addr", client.RemoteAddr().String()))
+
+	m2Conn, err := net.Dial("tcp", m2ServerAddr())
+	if err != nil {
+		logger.Warn("Failed to connect M2Server for SelGate client", zap.Error(err))
 		return
 	}
+	defer m2Conn.Close()
 
-	ident := uint16(data[0]) | (uint16(data[1]) << 8)
+	done := make(chan struct{}, 2)
 
-	switch ident {
-	case 100:
-		logger.Debug("CM_QUERYCHR", zap.Int32("session", sess.SessionID))
-		sendServerList(sess)
-	case 101:
-		logger.Debug("CM_NEWCHR", zap.Int32("session", sess.SessionID))
-	case 102:
-		logger.Debug("CM_DELCHR", zap.Int32("session", sess.SessionID))
-	case 103:
-		logger.Debug("CM_SELCHR", zap.Int32("session", sess.SessionID))
-		handleSelectServer(sess, data)
-	case 104:
-		logger.Debug("CM_SELECTSERVER", zap.Int32("session", sess.SessionID))
-	default:
-		logger.Debug("Unknown SelGate message", zap.Uint16("ident", ident))
+	go func() {
+		defer func() { done <- struct{}{} }()
+		readClient(client, m2Conn)
+	}()
+
+	go func() {
+		defer func() { done <- struct{}{} }()
+		readM2(m2Conn, client)
+	}()
+
+	<-done
+	_ = client.Close()
+	_ = m2Conn.Close()
+}
+
+func readClient(client net.Conn, m2Conn net.Conn) {
+	buf := make([]byte, 4096)
+	leftover := ""
+	for {
+		n, err := client.Read(buf)
+		if err != nil {
+			return
+		}
+		leftover += string(buf[:n])
+		for {
+			idx := strings.Index(leftover, "!")
+			if idx < 0 {
+				break
+			}
+			line := leftover[:idx+1]
+			leftover = leftover[idx+1:]
+			if len(line) < 3 || line[0] != '#' {
+				continue
+			}
+			// line = '#' + client code digit + encoded header(16) + encoded body + '!'
+			encoded := line[2 : len(line)-1]
+			if len(encoded) < protocol.DEFBLOCKSIZE {
+				continue
+			}
+			header := decode6Bit(encoded[:protocol.DEFBLOCKSIZE])
+			if len(header) < protocol.SizeDefaultMessage {
+				continue
+			}
+			ident := binary.LittleEndian.Uint16(header[4:6])
+			if ident == 108 || ident == 109 {
+				// CM_QUERYRANDOMCODE / CM_SENDRANDOMCODE：验证码功能未启用，忽略
+				continue
+			}
+			payload := make([]byte, 0, len(header)+len(encoded)-protocol.DEFBLOCKSIZE)
+			payload = append(payload, header...)
+			payload = append(payload, []byte(encoded[protocol.DEFBLOCKSIZE:])...)
+			frame := make([]byte, 6+len(payload))
+			binary.LittleEndian.PutUint32(frame[0:4], protocol.RUNGATECODE)
+			binary.LittleEndian.PutUint16(frame[4:6], uint16(len(payload)))
+			copy(frame[6:], payload)
+			if _, err := m2Conn.Write(frame); err != nil {
+				return
+			}
+		}
 	}
 }
 
-func sendServerList(sess *network.GateSession) {
-	cfg := config.GetDefaultConfig()
-
-	logger.Info("Sending server list to client",
-		zap.Int32("session", sess.SessionID),
-		zap.Int("count", len(cfg.LoginSrv.ServerList)),
-	)
-
-	for _, srv := range cfg.LoginSrv.ServerList {
-		logger.Debug("Server info",
-			zap.String("name", srv.Name),
-			zap.String("ip", srv.IP),
-			zap.Int("port", srv.Port),
-		)
+func readM2(m2Conn net.Conn, client net.Conn) {
+	buf := make([]byte, 8192)
+	partial := make([]byte, 0)
+	for {
+		n, err := m2Conn.Read(buf)
+		if err != nil {
+			if err != io.EOF {
+				logger.Warn("M2Server read error for SelGate client", zap.Error(err))
+			}
+			return
+		}
+		partial = append(partial, buf[:n]...)
+		for len(partial) >= 6 {
+			if binary.LittleEndian.Uint32(partial[0:4]) != protocol.RUNGATECODE {
+				partial = partial[1:]
+				continue
+			}
+			msgLen := int(binary.LittleEndian.Uint16(partial[4:6]))
+			totalLen := 6 + msgLen
+			if len(partial) < totalLen {
+				break
+			}
+			data := partial[6:totalLen]
+			partial = partial[totalLen:]
+			if len(data) < protocol.SizeDefaultMessage {
+				continue
+			}
+			out := "#" + encode6Bit(data[:protocol.SizeDefaultMessage]) + string(data[protocol.SizeDefaultMessage:]) + "!"
+			if _, err := client.Write([]byte(out)); err != nil {
+				return
+			}
+		}
 	}
-}
-
-func handleSelectServer(sess *network.GateSession, data []byte) {
-	if len(data) < 6 {
-		return
-	}
-
-	serverIndex := int(data[2])
-
-	logger.Info("Server selected",
-		zap.Int32("session", sess.SessionID),
-		zap.Int("index", serverIndex),
-	)
 }

@@ -856,7 +856,16 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
 - **商店/寄售**：`SM_SENDGOODSLIST`/`SM_SENDSELLOFFGOODSLIST` 头字段与编码层级、`SM_BUYITEM_SUCCESS`/`SM_USERSELLITEM_OK`/`SM_SENDBUYPRICE`/`SM_SENDREPAIRCOST`/`SM_USERREPAIRITEM_OK` 字段语义
 - **ItemManager**：掉落物与 `TUserItem.MakeIndex` 同步
 
-## 47. 后续任务（按优先级）
+## 47. 官方客户端登录/选区链路（已完成）
+
+- `LoginGate` 修复 `$` 分帧（粘包丢帧）并转发 LoginSrv `%idx/#...!$` 响应
+- `LoginSrv` 按官方协议实现 `CM_QUERYSERVERNAME(107)`、`CM_SELECTSERVER(104)`、`CM_IDPASSWORD(2001)` 及对应 `SM_SERVERNAME(537)`、`SM_SELECTSERVER_OK(530)`、`SM_PASSOK_SELECTSERVER(529)`、`SM_PASSWD_FAIL(503)`；内存库首次登录自动建号
+- `SelGate`（cmd/selserver）实现客户端协议到 M2Server 的桥接：解析 `#code+编码头+编码 body`，转发 `CM_QUERYCHR/NEWCHR/DELCHR/SELCHR`，还原响应为 `#+16 字符头+body+!`
+- `RunGate` 识别首包 RunLogin（`**account/char/...`）并转发给 M2Server；出站去掉错误的 `#1` 前缀；允许客户端 code 位 1~9
+- `M2Server`：`CM_SELCHR` 发送 `SM_STARTPLAY`（RunGate 地址）；新增 RunLogin 认证及 `startPlayerSession` 完整登录序列；`CM_QUERYCHR/NEWCHR/DELCHR` 从 body 解析账号并支持内存库自动建号与空角色列表
+- 端到端验证：五进程模拟官方客户端完成服务器列表、选择服务器、账号登录、角色查询/创建/选择、RunGate 登录、`SM_NEWMAP/SM_LOGON/SM_ABILITY` 同步
+
+## 48. 后续任务（按优先级）
 
 ### P0 协议与基础数据
 

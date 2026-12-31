@@ -1290,6 +1290,32 @@ mklink /J D:\code\mir2-go\maps "G:\...\Mir200\Map"
 - `ItemManager.AddItem` 同步掉落物与 `TUserItem.MakeIndex`，修复拾取与显示不一致
 - 交易金币响应字段与客户端 `Recog`/`Param`/`Tag` 语义对齐
 
+## 官方客户端登录链路补全 (2026-12-31)
+
+对照 `HeroMirClient` 的登录/选区状态机补全 Go 登录四进程：
+
+- **LoginGate**：修复 `$` 分帧解析（此前粘包会丢弃后续帧），支持 `%idx/#...!$` 转发；保留 `%` 与 `#` 两种帧格式
+- **LoginSrv**：按官方协议实现
+  - `CM_QUERYSERVERNAME(107)` → `SM_SERVERNAME(537)`，`Series`=服务器数量，body=`EncodeString(名称/状态/...)`
+  - `CM_SELECTSERVER(104)` → `SM_SELECTSERVER_OK(530)`，body=`EncodeString(SelGateIP/端口/会话ID)`
+  - `CM_IDPASSWORD(2001)` → 校验账号并发送 `SM_PASSOK_SELECTSERVER(529)`，body=`EncodeString(SelGateIP/端口/会话ID)`；失败发送 `SM_PASSWD_FAIL(503)`
+  - 内存数据库下首次登录自动创建账号，便于无预置账号环境直接登录
+- **SelGate**（`cmd/selserver`）：从占位实现改为真实桥接
+  - 解析客户端 `#code + EncodeMessage + EncodeString` 帧，去掉客户端 code 后转发给 M2Server
+  - 将 M2Server 响应还原为官方客户端格式 `# + 16 字符头 + body + !`
+  - 支持 `CM_QUERYCHR/NEWCHR/DELCHR/SELCHR`，忽略未启用的随机码消息
+- **RunGate**：
+  - 检测首包 RunLogin（`**账号/角色/...`），作为 GM_DATA 转发给 M2Server 认证
+  - 服务端→客户端只编码 12 字节消息头，去掉错误的 `#1` 前缀（官方客户端从 `#` 后直接读取 16 字符头）
+  - 客户端 code 位不再强制要求为 1，允许 1~9 循环
+- **M2Server**：
+  - `CM_QUERYCHR/NEWCHR/DELCHR` 从 body 解析账号（支持 SelGate 桥接与内存库自动建号）；角色列表为空时也发送 `SM_QUERYCHR`
+  - `CM_SELCHR` 改为发送 `SM_STARTPLAY`（body=`EncodeString(RunGateIP/端口)`），不再直接登录
+  - 新增 RunLogin 处理：解析账号/角色/校验位并调用统一 `startPlayerSession` 发送完整登录序列（`SM_NEWMAP`、`SM_SERVERCONFIG`、`SM_LOGON`、`SM_FEATURECHANGED`、属性、技能、地图信息、背包、装备、血蓝、负重、场景对象）
+  - 角色登录后完整属性/装备/技能/背包/地图数据同步顺序与客户端 `HeroMirClient` 对齐
+
+验证：启动 `loginsrv / logingate / selserver / rungate / m2server` 五进程，使用模拟官方客户端协议完成 `CM_QUERYSERVERNAME → CM_SELECTSERVER → CM_IDPASSWORD → CM_QUERYCHR → CM_NEWCHR → CM_SELCHR → RunLogin → SM_NEWMAP/SM_LOGON/SM_ABILITY` 全流程。
+
 ## 许可证
 
 MIT License - 详见 [LICENSE](LICENSE) 文件
