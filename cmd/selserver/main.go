@@ -154,8 +154,14 @@ func readClient(client net.Conn, m2Conn net.Conn) {
 				continue
 			}
 			ident := binary.LittleEndian.Uint16(header[4:6])
-			if ident == 108 || ident == 109 {
-				// CM_QUERYRANDOMCODE / CM_SENDRANDOMCODE：验证码功能未启用，忽略
+			if ident == 108 { // CM_QUERYRANDOMCODE：未启用验证码，回应 Recog=1 表示不打开验证码框
+				msg := &protocol.TDefaultMessage{Ident: protocol.SM_SENDRANDOMCODE, Recog: 1}
+				if _, err := client.Write([]byte("#" + encode6Bit(msg.Pack()) + "!")); err != nil {
+					return
+				}
+				continue
+			}
+			if ident == 109 { // CM_SENDRANDOMCODE
 				continue
 			}
 			payload := make([]byte, 0, len(header)+len(encoded)-protocol.DEFBLOCKSIZE)

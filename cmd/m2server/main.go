@@ -589,6 +589,8 @@ func handleMessage(sess *network.GateSession, ident, param, tag, series uint16, 
 		handleTakeBackStorageItem(sess, sd, param, tag)
 	case protocol.CM_QUERYUSERNAME:
 		handleQueryUserName(sess, recog)
+	case protocol.CM_QUERYROGUE:
+		sendMessage(sess, protocol.SM_ROGUEDISABLED, 0, 0, 0, 0)
 	case protocol.CM_QUERYBAGITEMS:
 		handleQueryBagItems(sess, sd)
 	case protocol.CM_MAGICKEYCHANGE:
