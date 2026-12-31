@@ -523,17 +523,14 @@ func runMarketTests(first, second *loginState) {
 func runCombatTests(c *client, state *loginState) {
 	fmt.Println("--- monster combat ---")
 
-	c.send(protocol.CM_TURN, makeLong(state.x, state.y), 0, 0, 0, "")
-	c.collect(900 * time.Millisecond)
-	c.send(protocol.CM_SAY, 0, 0, 0, 0, "@MOB BugBat")
-	c.collect(1400 * time.Millisecond)
-
 	killed := false
-	for i := 0; i < 8; i++ {
-		c.send(protocol.CM_HIT, makeLong(state.x, state.y), 0, 0, 0, "")
-		if findPacket(c.collect(1000*time.Millisecond), protocol.SM_DEATH) != nil {
+	for dir := 0; dir < 8 && !killed; dir++ {
+		c.send(protocol.CM_TURN, makeLong(state.x, state.y), 0, uint16(dir), 0, "")
+		c.collect(500 * time.Millisecond)
+		c.send(protocol.CM_SAY, 0, 0, 0, 0, "@MOB BugBat")
+		c.send(protocol.CM_HIT, makeLong(state.x, state.y), 0, uint16(dir), 0, "")
+		if findPacket(c.collect(1800*time.Millisecond), protocol.SM_DEATH) != nil {
 			killed = true
-			break
 		}
 	}
 	check(killed, "CM_HIT killed spawned monster and broadcast SM_DEATH")

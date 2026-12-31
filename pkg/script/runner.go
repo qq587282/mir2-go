@@ -394,6 +394,9 @@ func (se *ScriptEngine) runWithContext(script *Script, ctx *Context, start int) 
 						actor.OnHeroCreated(ctx.Player, hero)
 					}
 					ctx.Player.MyHero = nil
+					if actor.OnHeroRecordChanged != nil {
+						actor.OnHeroRecordChanged(ctx.Player)
+					}
 				}
 			}
 
@@ -412,6 +415,9 @@ func (se *ScriptEngine) runWithContext(script *Script, ctx *Context, start int) 
 				ctx.Player.MyHero = nil
 				ctx.Player.HeroRecord = nil
 				ctx.Player.HeroName = ""
+				if actor.OnHeroRecordChanged != nil {
+					actor.OnHeroRecordChanged(ctx.Player)
+				}
 			}
 
 		case "CLEARHERO":

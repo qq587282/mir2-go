@@ -140,6 +140,9 @@ func main() {
 			sendGoldChanged(sess, gold)
 		}
 	}
+	actor.OnHeroRecordChanged = func(player *actor.Player) {
+		savePlayerData(player)
+	}
 	actor.OnMonsterSay = handleMonsterSay
 	initQFunctionHooks()
 

@@ -837,6 +837,9 @@ var OnPlayerDie func(player *Player, killer Actor)
 // OnHeroCreated 由服务端注入，用于触发英雄创建脚本（QFunction @MasterOK）。
 var OnHeroCreated func(player *Player, hero *Hero)
 
+// OnHeroRecordChanged 由服务端注入，在英雄创建/删除后立即保存角色数据。
+var OnHeroRecordChanged func(player *Player)
+
 // OnHorseChanged 由服务端注入，用于触发骑马脚本（QFunction @OnHorse）。
 var OnHorseChanged func(player *Player, on bool)
 
