@@ -618,12 +618,12 @@ func calcRepairCost(it *actor.TItem) int32 {
 	return attr.Price / 3 / int32(it.DuraMax) * int32(it.DuraMax-it.Dura)
 }
 
-func handleMerchantQueryRepairCost(sess *network.GateSession, sd *SessionData, tag, series uint16) {
+func handleMerchantQueryRepairCost(sess *network.GateSession, sd *SessionData, param, tag uint16) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
 
-	it := findPlayerItem(sd.Player, makeIndexFromParams(tag, series))
+	it := findPlayerItem(sd.Player, makeIndexFromParams(param, tag))
 	if it == nil {
 		sendMessage(sess, protocol.SM_SENDREPAIRCOST, 0, 0, 0, -1)
 		return
@@ -632,12 +632,12 @@ func handleMerchantQueryRepairCost(sess *network.GateSession, sd *SessionData, t
 	sendMessage(sess, protocol.SM_SENDREPAIRCOST, 0, 0, 0, calcRepairCost(it))
 }
 
-func handleUserRepairItem(sess *network.GateSession, sd *SessionData, tag, series uint16) {
+func handleUserRepairItem(sess *network.GateSession, sd *SessionData, param, tag uint16) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
 
-	it := findPlayerItem(sd.Player, makeIndexFromParams(tag, series))
+	it := findPlayerItem(sd.Player, makeIndexFromParams(param, tag))
 	if it == nil {
 		sendMessage(sess, protocol.SM_USERREPAIRITEM_FAIL, 0, 0, 0, 0)
 		return
@@ -668,12 +668,12 @@ func handleUserRepairItem(sess *network.GateSession, sd *SessionData, tag, serie
 	sendGoldChanged(sess, sd.Player.Gold)
 }
 
-func handleStorageItem(sess *network.GateSession, sd *SessionData, param uint16) {
+func handleStorageItem(sess *network.GateSession, sd *SessionData, param, tag uint16) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
 
-	makeIndex := int32(param)
+	makeIndex := makeIndexFromParams(param, tag)
 	var bagItem *actor.TItem
 	for _, it := range sd.Player.BagItems {
 		if it != nil && it.MakeIndex == makeIndex {
@@ -696,12 +696,12 @@ func handleStorageItem(sess *network.GateSession, sd *SessionData, param uint16)
 	sendPacket(sess, protocol.SM_DELITEM, binary.LittleEndian.AppendUint32(nil, uint32(makeIndex)))
 }
 
-func handleTakeBackStorageItem(sess *network.GateSession, sd *SessionData, param uint16) {
+func handleTakeBackStorageItem(sess *network.GateSession, sd *SessionData, param, tag uint16) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
 
-	makeIndex := int32(param)
+	makeIndex := makeIndexFromParams(param, tag)
 	bagItem := sd.Player.TakeFromStorage(makeIndex)
 	if bagItem == nil {
 		sendMessage(sess, protocol.SM_TAKEBACKSTORAGEITEM_FAIL, 0, 0, 0, 0)

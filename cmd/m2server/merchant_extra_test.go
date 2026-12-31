@@ -42,7 +42,9 @@ func TestHandleMerchantQuerySellPrice(t *testing.T) {
 	ui.MakeIndex = 77
 	player.BagItems = append(player.BagItems, actor.ToActorItem(ui))
 
-	handleMerchantQuerySellPrice(sess, &SessionData{Player: player}, 0, []byte("金创药(小)"))
+	attr := item.GetItemByIndex(40)
+	body := []byte(protocol.EncodeBuffer([]byte(attr.Name)))
+	handleMerchantQuerySellPrice(sess, &SessionData{Player: player}, 77, 0, body)
 
 	pkts := receivePackets(ch)
 	if len(pkts) != 1 {
@@ -53,11 +55,8 @@ func TestHandleMerchantQuerySellPrice(t *testing.T) {
 	if msg == nil || msg.Ident != protocol.SM_SENDBUYPRICE {
 		t.Fatalf("unexpected message: %+v", msg)
 	}
-	if msg.Recog != 77 {
-		t.Fatalf("expected make index 77, got %d", msg.Recog)
-	}
-	if msg.Param == 0 {
-		t.Fatal("price should be non-zero")
+	if msg.Recog != sellPriceOf(attr) {
+		t.Fatalf("expected price %d, got %d", sellPriceOf(attr), msg.Recog)
 	}
 }
 

@@ -580,9 +580,9 @@ func handleMessage(sess *network.GateSession, ident, param, tag, series uint16, 
 	case protocol.CM_DEALEND:
 		handleDealEnd(sess, sd)
 	case protocol.CM_USERSTORAGEITEM:
-		handleStorageItem(sess, sd, param)
+		handleStorageItem(sess, sd, param, tag)
 	case protocol.CM_USERTAKEBACKSTORAGEITEM:
-		handleTakeBackStorageItem(sess, sd, param)
+		handleTakeBackStorageItem(sess, sd, param, tag)
 	case protocol.CM_QUERYUSERNAME:
 		handleQueryUserName(sess, param)
 	case protocol.CM_QUERYBAGITEMS:
@@ -616,9 +616,9 @@ func handleMessage(sess *network.GateSession, ident, param, tag, series uint16, 
 	case protocol.CM_HEROTAKEOFFITEMTOMASTER:
 		handleHeroTakeOffToMaster(sess, sd, param)
 	case protocol.CM_MERCHANTQUERYREPAIRCOST:
-		handleMerchantQueryRepairCost(sess, sd, tag, series)
+		handleMerchantQueryRepairCost(sess, sd, param, tag)
 	case protocol.CM_USERREPAIRITEM:
-		handleUserRepairItem(sess, sd, tag, series)
+		handleUserRepairItem(sess, sd, param, tag)
 	case protocol.CM_GUILDMEMBERLIST:
 		handleGuildMemberList(sess, sd)
 	case protocol.CM_GUILDUPDATENOTICE:
@@ -632,7 +632,7 @@ func handleMessage(sess *network.GateSession, ident, param, tag, series uint16, 
 	case protocol.CM_GUILDBREAKALLY:
 		handleGuildBreakAlly(sess, sd, body)
 	case protocol.CM_MERCHANTQUERYSELLPRICE:
-		handleMerchantQuerySellPrice(sess, sd, param, body)
+		handleMerchantQuerySellPrice(sess, sd, param, tag, body)
 	case protocol.CM_USERGETDETAILITEM:
 		handleUserGetDetailItem(sess, sd, param, body)
 	case protocol.CM_USERMAKEDRUGITEM:
@@ -1446,11 +1446,8 @@ func handleUserBuyItem(sess *network.GateSession, sd *SessionData, param, tag ui
 // findBuyItem 兼容官方客户端（body 为 EncodeString(物品名)）与旧版二进制格式。
 func findBuyItem(body []byte, param, tag uint16) *item.ItemAttr {
 	if len(body) > 0 {
-		if raw, err := protocol.DecodeBuffer(strings.TrimRight(string(body), "\x00")); err == nil {
-			name := strings.TrimRight(string(raw), "\x00 ")
-			if attr := item.FindItem(name); attr != nil {
-				return attr
-			}
+		if attr := item.FindItem(decodeClientText(body)); attr != nil {
+			return attr
 		}
 	}
 	if len(body) >= 2 {
@@ -1628,6 +1625,41 @@ func handleOpenGuildDlg(sess *network.GateSession, sd *SessionData) {
 
 func encodeTextBody(text string) []byte {
 	return []byte(protocol.EncodeBuffer([]byte(text)))
+}
+
+// decodeClientText 解码客户端 EncodeString 编码的文本 body（兼容明文）。
+func decodeClientText(body []byte) string {
+	raw := strings.TrimRight(string(body), "\x00")
+	if raw != "" && isSixBitEncoded(raw) {
+		if decoded, err := protocol.DecodeBuffer(raw); err == nil {
+			text := strings.TrimRight(string(decoded), "\x00 ")
+			if isPrintableText(text) {
+				return text
+			}
+		}
+	}
+	return strings.TrimSpace(raw)
+}
+
+func isSixBitEncoded(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x3C || s[i] > 0x7A {
+			return false
+		}
+	}
+	return true
+}
+
+func isPrintableText(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 {
+			return false
+		}
+	}
+	return true
 }
 
 // sendMerchantSay 发送 SM_MERCHANTSAY：客户端按 npcName/text 解析并处理 <text/@label> 按钮。

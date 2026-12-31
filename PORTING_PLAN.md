@@ -789,6 +789,8 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
 - NPC 脚本 `[goods]` 段解析（112 个 `Market_def` 脚本）
 - `SM_SENDGOODSLIST` 文本格式（`名称/分类/价格/库存/`，`Recog`=NPC 编号，`Param`=条目数）
 - `CM_USERBUYITEM` 按 `body=EncodeString(物品名)`、`CM_USERSELLITEM` 按 `Param/Tag` 组合 MakeIndex 解析
+- 仓库/修理/回收：`CM_USERSTORAGEITEM`、`CM_USERTAKEBACKSTORAGEITEM`、`CM_USERREPAIRITEM`、
+  `CM_MERCHANTQUERYREPAIRCOST`、`CM_MERCHANTQUERYSELLPRICE` 全部改为 `Param|Tag<<16` + `EncodeString` 名称
 - 25 个 GBK 编码文本（`ItemBox/MapInfo/MonSayMsg/Robot/StartPoint`、部分 `Market_def`/`Npc_def`/`MonItems`）已转为 UTF-8
 
 ## 脚本引擎兼容修正 (2026-12-30)

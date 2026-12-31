@@ -1267,6 +1267,15 @@ mklink /J D:\code\mir2-go\maps "G:\...\Mir200\Map"
 - `CM_USERSELLITEM`：`Param/Tag` 组合为 MakeIndex，body 为物品名
 - 点击 NPC 时记录 `sd.NPC`，供 `@buy` 列表使用
 
+## 仓库/修理/回收协议对齐 (2026-12-31)
+
+按客户端 `MakeDefaultMsg(ident, merchant, LoWord(index), HiWord(index), 0) + EncodeString(name)` 统一：
+
+- `CM_USERSTORAGEITEM` / `CM_USERTAKEBACKSTORAGEITEM`：`Param|Tag<<16` 组成 MakeIndex
+- `CM_USERREPAIRITEM` / `CM_MERCHANTQUERYREPAIRCOST`：`Param|Tag<<16` 组成 MakeIndex（原为 `Tag|Series`）
+- `CM_MERCHANTQUERYSELLPRICE`：`Param|Tag<<16` 定位物品 + 解码 body 名称，`SM_SENDBUYPRICE` 的 `Recog` 返回价格
+- `decodeClientText`：按 6bit 特征判断并解码 `EncodeString` 文本，兼容明文测试数据
+
 ## 许可证
 
 MIT License - 详见 [LICENSE](LICENSE) 文件

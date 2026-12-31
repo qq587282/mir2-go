@@ -12,34 +12,46 @@ import (
 )
 
 // handleMerchantQuerySellPrice 处理 CM_MERCHANTQUERYSELLPRICE：返回 NPC 回收价。
-func handleMerchantQuerySellPrice(sess *network.GateSession, sd *SessionData, param uint16, body []byte) {
+func handleMerchantQuerySellPrice(sess *network.GateSession, sd *SessionData, param, tag uint16, body []byte) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
 
 	player := sd.Player
-	name := strings.TrimSpace(strings.TrimRight(string(body), "\x00 "))
+	makeIndex := makeIndexFromParams(param, tag)
 
-	for _, it := range player.BagItems {
-		if it == nil {
-			continue
-		}
-		attr := item.GetItemByIndex(int(it.Index))
-		if attr == nil || !strings.EqualFold(attr.Name, name) {
-			continue
-		}
+	name := decodeClientText(body)
 
-		price := sellPriceOf(attr)
-		msg := &protocol.TDefaultMessage{
-			Ident: protocol.SM_SENDBUYPRICE,
-			Param: uint16(int16(price)),
-			Recog: int32(it.MakeIndex),
+	var target *actor.TItem
+	if makeIndex != 0 {
+		target = findPlayerItem(player, makeIndex)
+	}
+	if target == nil && name != "" {
+		for _, it := range player.BagItems {
+			if it == nil {
+				continue
+			}
+			attr := item.GetItemByIndex(int(it.Index))
+			if attr == nil || !strings.EqualFold(attr.Name, name) {
+				continue
+			}
+			target = it
+			break
 		}
+	}
+
+	if target == nil {
+		msg := &protocol.TDefaultMessage{Ident: protocol.SM_SENDBUYPRICE}
 		sess.Send(network.EncodePacket(msg.Pack()))
 		return
 	}
 
-	msg := &protocol.TDefaultMessage{Ident: protocol.SM_SENDBUYPRICE}
+	attr := item.GetItemByIndex(int(target.Index))
+	price := sellPriceOf(attr)
+	msg := &protocol.TDefaultMessage{
+		Ident: protocol.SM_SENDBUYPRICE,
+		Recog: price,
+	}
 	sess.Send(network.EncodePacket(msg.Pack()))
 }
 
@@ -61,7 +73,7 @@ func handleUserGetDetailItem(sess *network.GateSession, sd *SessionData, param u
 		return
 	}
 
-	name := strings.TrimSpace(strings.TrimRight(string(body), "\x00 "))
+	name := decodeClientText(body)
 	attr := item.FindItem(name)
 	if attr == nil {
 		msg := &protocol.TDefaultMessage{Ident: protocol.SM_SENDDETAILGOODSLIST}
@@ -168,7 +180,7 @@ func handleUserMakeDrugItem(sess *network.GateSession, sd *SessionData, body []b
 	}
 
 	player := sd.Player
-	name := strings.TrimSpace(strings.TrimRight(string(body), "\x00 "))
+	name := decodeClientText(body)
 	if name == "" {
 		return
 	}
