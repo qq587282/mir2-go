@@ -119,6 +119,8 @@ func main() {
 		loadMagics()
 		ensureButcherItems()
 	}
+	item.EnsureBoxCurrencyItems()
+	loadBoxPools()
 
 	initMarketEngine()
 	initDuelEngine()

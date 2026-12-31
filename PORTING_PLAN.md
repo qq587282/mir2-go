@@ -779,6 +779,8 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
 - `Command.ini` 命令别名（`LetShout` → `AllowShout` 等 7 条，注册为同处理器的别名命令）
 - `MonSayMsg.txt` 怪物喊话（19 条）：受击、死亡、击杀玩家、刷新四种状态，`%s`/`%d` 变量替换
 - `Notice/LineNotice.txt` 滚动公告（4 条），按 `m2server.linenoticeinterval` 定时轮播，首字符 R/G/B 控制颜色
+- `ItemBox.txt` 宝箱奖励解析：`宝箱名 物品名 类型 数量`，按宝箱物品 Shape 归类；货币名（金币/元宝/声望/活跃/经验）
+  注册为展示物品，领取时转为对应数值（`Player.GameGold`/`CreditPoint`/`GamePoint`/`Gold`/经验，随快照持久化）
 - 25 个 GBK 编码文本（`ItemBox/MapInfo/MonSayMsg/Robot/StartPoint`、部分 `Market_def`/`Npc_def`/`MonItems`）已转为 UTF-8
 
 ## 脚本引擎兼容修正 (2026-12-30)

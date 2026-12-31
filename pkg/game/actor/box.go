@@ -18,8 +18,8 @@ func (p *Player) OpenBox(boxType byte) bool {
 	}
 
 	pools := item.DefaultBoxPools()
-	pool, ok := pools[boxType]
-	if !ok {
+	pool := item.GetBoxPool(boxType)
+	if len(pool.Items) == 0 && len(pool.Entries) == 0 {
 		pool = pools[0]
 	}
 

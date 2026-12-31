@@ -247,7 +247,9 @@ type Player struct {
 	RememberItemIndex int32
 	RememberItemName  string
 
-	GamePoint int32
+	GamePoint   int32
+	GameGold    int32
+	CreditPoint int32
 
 	LineNoticeIdx  int
 	LineNoticeTick time.Time

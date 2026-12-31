@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	"go.uber.org/zap"
+
 	"github.com/mir2go/mir2/pkg/game/actor"
 	"github.com/mir2go/mir2/pkg/game/item"
 	"github.com/mir2go/mir2/pkg/network"
@@ -132,6 +134,16 @@ func handleGetSelBoxItem(sess *network.GateSession, sd *SessionData, param uint1
 		return
 	}
 
+	if attr := item.GetItemByIndex(int(it.Index)); attr != nil {
+		if kind := item.CurrencyKind(attr.Name); kind != 0 {
+			applyBoxCurrency(player, kind, it.MakeIndex)
+			if player.BoxRemaining() == 0 {
+				player.CloseBox()
+			}
+			return
+		}
+	}
+
 	player.AddItem(it)
 	sendItemUpdate(sess, it)
 
@@ -140,6 +152,43 @@ func handleGetSelBoxItem(sess *network.GateSession, sd *SessionData, param uint1
 	}
 
 	sendBagItems(sess, player)
+}
+
+// loadBoxPools 读取 ItemBox.txt 的宝箱奖励配置。
+func loadBoxPools() {
+	count, err := item.LoadBoxPoolsFromText("envir/ItemBox.txt")
+	if err != nil {
+		logger.Info("No ItemBox.txt, using built-in box pools", zap.Error(err))
+		return
+	}
+	logger.Info("Box pools loaded", zap.Int("entries", count))
+}
+
+func applyBoxCurrency(player *actor.Player, kind byte, amount int32) {
+	if player == nil || amount <= 0 {
+		return
+	}
+
+	sess := findSession(player)
+	switch kind {
+	case 1:
+		player.Gold += amount
+		if sess != nil {
+			sendGoldChanged(sess, player.Gold)
+		}
+	case 2:
+		player.GameGold += amount
+		player.SendMessage(fmt.Sprintf("获得元宝: %d", amount))
+	case 3:
+		player.CreditPoint += amount
+		player.SendMessage(fmt.Sprintf("获得声望: %d", amount))
+	case 4:
+		player.GamePoint += amount
+		player.SendMessage(fmt.Sprintf("获得活跃: %d", amount))
+	case 5:
+		player.AddExp(int64(amount))
+		player.SendWinExp(uint32(amount))
+	}
 }
 
 // handleGetBackItemBox 处理 CM_GETBACKITEMBOX：关闭宝箱并取回剩余物品。
