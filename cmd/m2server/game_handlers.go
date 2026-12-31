@@ -246,6 +246,7 @@ func processGameTick() {
 
 	skill.GetMagicSystem().ProcessPending(time.Now())
 	processSeriesSpell()
+	processLineNotices()
 }
 
 // processPlayerStatus 每秒递减玩家状态时间并清理过期状态。

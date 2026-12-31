@@ -39,6 +39,7 @@ m2server:
   useitemspeed: 0
   bundlesize: 1
   diescatterbagrate: 3
+  linenoticeinterval: 300
 
 market:
   taxrate: 10

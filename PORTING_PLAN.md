@@ -777,6 +777,8 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
 - 小地图：`MiniMap.txt` 已加载（服务端仅记录，小地图显示由客户端使用）
 - `AdminList.txt`（GM 账号）、`DenyChrNameList.txt`（保留角色名）、`SafePoint.txt`、`AllowSellOffItem.txt`（878 个寄售白名单）
 - `Command.ini` 命令别名（`LetShout` → `AllowShout` 等 7 条，注册为同处理器的别名命令）
+- `MonSayMsg.txt` 怪物喊话（19 条）：受击、死亡、击杀玩家、刷新四种状态，`%s`/`%d` 变量替换
+- `Notice/LineNotice.txt` 滚动公告（4 条），按 `m2server.linenoticeinterval` 定时轮播，首字符 R/G/B 控制颜色
 - 25 个 GBK 编码文本（`ItemBox/MapInfo/MonSayMsg/Robot/StartPoint`、部分 `Market_def`/`Npc_def`/`MonItems`）已转为 UTF-8
 
 ## 脚本引擎兼容修正 (2026-12-30)

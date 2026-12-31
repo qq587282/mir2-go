@@ -287,6 +287,7 @@ func (mg *MonsterGenManager) RegenMonsters(gen *TMonGenInfo, count int) bool {
 		gen.Envir.AddMonster(mon)
 		gen.CertList = append(gen.CertList, mon)
 		mon.BroadcastAppear()
+		mon.SayMsg(MonSayMonGen, nil)
 		created = true
 	}
 

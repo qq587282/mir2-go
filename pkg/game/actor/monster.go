@@ -682,6 +682,7 @@ func (m *TMonster) StruckBy(attacker Actor, damage int32) {
 
 	m.AddHP(-damage)
 	m.BroadcastStruck(damage)
+	m.SayMsg(MonSayUnderFire, attacker)
 
 	if reflect := m.ReflectDamage(attacker); reflect > 0 && attacker != nil && attacker.IsAlive() {
 		damageActor(m, attacker, reflect)
@@ -707,6 +708,7 @@ func (m *TMonster) SendAttackMsg(targetID int32, damage int32, crit bool) {
 var OnMonsterKilled func(player *Player, monster *TMonster)
 
 func (m *TMonster) OnKilledBy(killer Actor) {
+	m.SayMsg(MonSayDie, killer)
 	m.giveExp(killer)
 
 	if p, ok := killer.(*Player); ok && p != nil && OnMonsterKilled != nil {

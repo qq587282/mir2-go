@@ -1228,6 +1228,8 @@ Decoded (31 bytes): ...
 | 寄售白名单 | `AllowSellOffItem.txt` | 878 个允许寄售的物品 |
 | 安全点 | `SafePoint.txt` | 各地图安全点 |
 | 命令别名 | `Command.ini` | 7 个命令别名（如 `LetShout` → `AllowShout`） |
+| 怪物喊话 | `Envir\MonSayMsg.txt` | 19 条（受击/死亡/击杀玩家/刷新） |
+| 滚动公告 | `Notice\LineNotice.txt` | 4 条，按 `m2server.linenoticeinterval`（默认 300 秒）轮流发送 |
 
 - 地图格式：52 字节 `TMapHeader` + 每格 12 字节 `TMapUnitInfo`（先 X 后 Y），与源码 `Envir.pas` 一致
 - `StdItems`/`Magic`/`Monster` 表通过 ADO 导出为 UTF-8 CSV：`envir/StdItem.txt`、`envir/Magic.txt`、`envir/Monster.txt`

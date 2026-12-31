@@ -36,24 +36,25 @@ type GateConfig struct {
 }
 
 type M2Config struct {
-	Enable            bool
-	IP                string
-	Port              int
-	DBServerIP        string
-	DBServerPort      int
-	LoginSrvIP        string
-	LoginSrvPort      int
-	GameIP            string
-	GamePort          int
-	HomeMap           string
-	HomeX             int
-	HomeY             int
-	RedHomeMap        string
-	RedHomeX          int
-	RedHomeY          int
-	UseItemSpeed      int
-	BundleSize        int
-	DieScatterBagRate int
+	Enable             bool
+	IP                 string
+	Port               int
+	DBServerIP         string
+	DBServerPort       int
+	LoginSrvIP         string
+	LoginSrvPort       int
+	GameIP             string
+	GamePort           int
+	HomeMap            string
+	HomeX              int
+	HomeY              int
+	RedHomeMap         string
+	RedHomeX           int
+	RedHomeY           int
+	UseItemSpeed       int
+	BundleSize         int
+	DieScatterBagRate  int
+	LineNoticeInterval int
 }
 
 type LoginSrvConfig struct {

@@ -249,6 +249,9 @@ type Player struct {
 
 	GamePoint int32
 
+	LineNoticeIdx  int
+	LineNoticeTick time.Time
+
 	QuestFlags map[int32]int32
 
 	SpouseName string
@@ -865,6 +868,9 @@ func (p *Player) Die(killer Actor) {
 	if killer != nil {
 		if k, ok := killer.(*Player); ok && k != nil && k != p {
 			k.PKPoint += 100
+		}
+		if mon, ok := killer.(*TMonster); ok && mon != nil {
+			mon.SayMsg(MonSayKillHuman, p)
 		}
 	}
 

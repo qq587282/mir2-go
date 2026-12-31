@@ -110,6 +110,8 @@ func main() {
 	loadMapQuests()
 	loadEnvirConfigs()
 	loadCommandAliases()
+	loadMonSayMsg()
+	loadLineNotices()
 
 	initDatabase(cfg)
 	if !loadDataFromDatabase() {
@@ -128,6 +130,7 @@ func main() {
 	actor.SendPacketToMap = broadcastToMap
 	actor.SendPacketToActor = sendPacketToActor
 	actor.SendMessageToPlayer = sendSystemMessageToPlayer
+	actor.OnMonsterSay = handleMonsterSay
 	initQFunctionHooks()
 
 	if cfg.M2Server.DieScatterBagRate > 0 {
