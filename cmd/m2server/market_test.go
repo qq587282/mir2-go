@@ -121,7 +121,7 @@ func TestHandleSellOffItem(t *testing.T) {
 
 	sd := &SessionData{Player: player}
 
-	handleSellOffItem(sess, sd, 1, uint16(100&0xFFFF), uint16(100>>16), []byte("炼狱/1500"))
+	handleSellOffItem(sess, sd, 1, uint16(100&0xFFFF), uint16(100>>16), encodeTextBody("1500/炼狱"))
 
 	if len(player.BagItems) != 0 {
 		t.Fatalf("item should be removed from bag, got %d items", len(player.BagItems))
@@ -151,7 +151,7 @@ func TestHandleSellOffItemRejectsUnknownName(t *testing.T) {
 	player := actor.NewPlayer(2, "seller")
 	player.BagItems = append(player.BagItems, newBagActorItem(t, 200, 3))
 
-	handleSellOffItem(sess, &SessionData{Player: player}, 1, uint16(200&0xFFFF), uint16(200>>16), []byte("铁剑/1500"))
+	handleSellOffItem(sess, &SessionData{Player: player}, 1, uint16(200&0xFFFF), uint16(200>>16), encodeTextBody("1500/铁剑"))
 
 	if len(player.BagItems) != 1 {
 		t.Fatalf("item should stay in bag")
@@ -179,7 +179,7 @@ func TestHandleBuySellOffItem(t *testing.T) {
 	buyer := actor.NewPlayer(3, "buyer")
 	buyer.Gold = 5000
 
-	handleBuySellOffItem(sess, &SessionData{Player: buyer}, protocol.CM_SENDBUYSELLOFFITEM, 1, uint16(300&0xFFFF), uint16(300>>16), []byte("炼狱"))
+	handleBuySellOffItem(sess, &SessionData{Player: buyer}, protocol.CM_SENDBUYSELLOFFITEM, 1, uint16(300&0xFFFF), uint16(300>>16), encodeTextBody("炼狱"))
 
 	if buyer.Gold != 4000 {
 		t.Fatalf("expected gold 4000, got %d", buyer.Gold)
@@ -214,7 +214,7 @@ func TestHandleBuySellOffItemNotEnoughGold(t *testing.T) {
 	buyer := actor.NewPlayer(4, "buyer")
 	buyer.Gold = 100
 
-	handleBuySellOffItem(sess, &SessionData{Player: buyer}, protocol.CM_SENDBUYSELLOFFITEM, 1, uint16(400&0xFFFF), uint16(400>>16), []byte("炼狱"))
+	handleBuySellOffItem(sess, &SessionData{Player: buyer}, protocol.CM_SENDBUYSELLOFFITEM, 1, uint16(400&0xFFFF), uint16(400>>16), encodeTextBody("炼狱"))
 
 	if engine.Count() != 1 {
 		t.Fatalf("item should stay listed")
@@ -247,7 +247,7 @@ func TestHandleGetSellItemGold(t *testing.T) {
 	sess, ch := newTestSession()
 	player := actor.NewPlayer(5, "seller")
 
-	handleGetSellItemGold(sess, &SessionData{Player: player}, 0, uint16(500&0xFFFF), uint16(500>>16))
+	handleGetSellItemGold(sess, &SessionData{Player: player}, uint16(500&0xFFFF), uint16(500>>16), nil)
 
 	if player.Gold != 1800 {
 		t.Fatalf("expected 1800 gold after tax, got %d", player.Gold)

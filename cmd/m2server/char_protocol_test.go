@@ -23,14 +23,14 @@ func TestParseCharName(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		if got := parseCharName([]byte(c.in)); got != c.want {
+		if got := parseCharName(encodeTextBody(c.in)); got != c.want {
 			t.Fatalf("parseCharName(%q) = %q, want %q", c.in, got, c.want)
 		}
 	}
 }
 
 func TestParseNewCharBody(t *testing.T) {
-	name, job, gender, hair, ok := parseNewCharBody([]byte("testuser/NewHero/1/2/0"))
+	name, job, gender, hair, ok := parseNewCharBody(encodeTextBody("testuser/NewHero/1/2/0"))
 	if !ok {
 		t.Fatal("official client body should parse")
 	}
@@ -76,7 +76,11 @@ func TestSendCharListFormat(t *testing.T) {
 		t.Fatalf("unexpected header: recog=%d tag=%d", msg.Recog, msg.Tag)
 	}
 
-	body := string(pkts[0][6+protocol.SizeDefaultMessage:])
+	rawBody, err := protocol.DecodeBuffer(string(pkts[0][6+protocol.SizeDefaultMessage:]))
+	if err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	body := string(rawBody)
 	if !strings.Contains(body, "Hero/1/2/3/0/") {
 		t.Fatalf("unexpected body: %q", body)
 	}

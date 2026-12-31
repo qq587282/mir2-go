@@ -20,7 +20,7 @@ func handleGuildAlly(sess *network.GateSession, sd *SessionData, body []byte) {
 		return
 	}
 
-	targetName := strings.TrimSpace(strings.TrimRight(string(body), "\x00 "))
+	targetName := strings.TrimSpace(decodeClientText(body))
 	if targetName == "" {
 		sendMessage(sess, protocol.SM_GUILDMAKEALLY_FAIL, 0, 0, 0, player.ID)
 		return
@@ -52,7 +52,7 @@ func handleGuildBreakAlly(sess *network.GateSession, sd *SessionData, body []byt
 		return
 	}
 
-	targetName := strings.TrimSpace(strings.TrimRight(string(body), "\x00 "))
+	targetName := strings.TrimSpace(decodeClientText(body))
 	target := guild.DefaultGuildManager.GetGuildByName(targetName)
 	if target == nil {
 		sendMessage(sess, protocol.SM_GUILDBREAKALLY_FAIL, 0, 0, 0, player.ID)

@@ -160,6 +160,30 @@ func findActorAnywhere(mapName string, id int32) actor.Actor {
 	return nil
 }
 
+// findActorAt 查找指定地图坐标上的角色（玩家/英雄/怪物）。
+func findActorAt(mapName string, x, y int) actor.Actor {
+	m := getMap(mapName)
+	if m == nil {
+		return nil
+	}
+	for _, obj := range m.GetPlayers() {
+		if p, ok := obj.(*actor.Player); ok && p != nil && p.X == x && p.Y == y {
+			return p
+		}
+	}
+	for _, obj := range m.GetHeroes() {
+		if h, ok := obj.(*actor.Hero); ok && h != nil && h.X == x && h.Y == y {
+			return h
+		}
+	}
+	for _, obj := range m.GetMonsters() {
+		if mon, ok := obj.(*actor.TMonster); ok && mon != nil && mon.X == x && mon.Y == y {
+			return mon
+		}
+	}
+	return nil
+}
+
 // getPlayerByID 在全局 PlayerMgr 未初始化时回退到 actor 包的管理器。
 func getPlayerByID(id int32) *actor.Player {
 	if PlayerMgr != nil {

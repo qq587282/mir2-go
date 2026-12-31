@@ -142,9 +142,9 @@ func buildActorAppearPacket(mon *actor.TMonster) []byte {
 		Series: uint16(mon.Direction),
 	}
 
-	data := make([]byte, 0, protocol.SizeDefaultMessage+20)
+	data := make([]byte, 0, protocol.SizeDefaultMessage+32)
 	data = append(data, msg.Pack()...)
-	data = append(data, mon.GetCharDesc().Pack()...)
+	data = append(data, actorCharDescBody(mon)...)
 	return data
 }
 
@@ -157,9 +157,9 @@ func buildNPCAppearPacket(np *npc.TNormNpc) []byte {
 		Series: uint16(np.Direction),
 	}
 
-	data := make([]byte, 0, protocol.SizeDefaultMessage+20)
+	data := make([]byte, 0, protocol.SizeDefaultMessage+32)
 	data = append(data, msg.Pack()...)
-	data = append(data, np.GetCharDesc().Pack()...)
+	data = append(data, actorCharDescBody(np)...)
 	return data
 }
 
@@ -203,19 +203,24 @@ func sendMapObjects(sess *network.GateSession, player *actor.Player) {
 	}
 
 	for _, drop := range item.DefaultItemManager.GetMapItems(player.MapName, 0, 0) {
-		protoItem := actor.TItemToProtocolTUserItem(actor.ToActorItem(drop.Item))
-		if protoItem == nil {
+		if drop == nil || drop.Item == nil {
 			continue
 		}
+		name, looks := "", uint16(0)
+		if attr := item.GetItemByIndex(int(drop.Item.Index)); attr != nil {
+			name, looks = attr.Name, attr.Looks
+		} else {
+			name = drop.Item.Name
+		}
 
-		itemData := protoItem.Pack()
-		body := make([]byte, 4+len(itemData))
-		binary.LittleEndian.PutUint16(body[0:2], uint16(drop.X))
-		binary.LittleEndian.PutUint16(body[2:4], uint16(drop.Y))
-		copy(body[4:], itemData)
-
-		msg := &protocol.TDefaultMessage{Ident: protocol.SM_ITEMSHOW}
-		data := append(msg.Pack(), body...)
+		msg := &protocol.TDefaultMessage{
+			Ident:  protocol.SM_ITEMSHOW,
+			Recog:  drop.MakeIndex,
+			Param:  uint16(drop.X),
+			Tag:    uint16(drop.Y),
+			Series: looks,
+		}
+		data := append(msg.Pack(), encodeTextBody(name)...)
 		sess.Send(network.EncodePacket(data))
 	}
 
@@ -381,7 +386,7 @@ func sendMagicList(sess *network.GateSession, player *actor.Player) {
 			CurTrain: um.TranPoint,
 			Def:      toProtocolMagic(magic),
 		}
-		body = append(body, clientMagic.Pack()...)
+		body = append(body, []byte(protocol.EncodeBuffer(clientMagic.Pack()))...)
 		body = append(body, '/')
 		count++
 	}
@@ -418,9 +423,7 @@ func toProtocolMagic(m *skill.TMagic) protocol.TMagic {
 	return pm
 }
 
-func handleQueryUserName(sess *network.GateSession, param uint16) {
-	targetID := int32(param)
-
+func handleQueryUserName(sess *network.GateSession, targetID int32) {
 	if target := PlayerMgr.GetPlayer(targetID); target != nil {
 		sendUserName(sess, target.ID, target.Name, 0)
 		return
@@ -448,29 +451,29 @@ func handleQueryBagItems(sess *network.GateSession, sd *SessionData) {
 	sendBagItems(sess, sd.Player)
 }
 
-func handleMagicKeyChange(sess *network.GateSession, sd *SessionData, param, tag uint16) {
+func handleMagicKeyChange(sess *network.GateSession, sd *SessionData, magicID int32, key uint16) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
 
-	magicID := param
-	key := byte(tag)
-
 	for _, m := range sd.Player.MagicList {
-		if m != nil && m.MagIdx == magicID {
-			m.Key = key
+		if m != nil && int32(m.MagIdx) == magicID {
+			m.Key = byte(key)
 			break
 		}
 	}
 }
 
-func handleAdjustBonus(sess *network.GateSession, sd *SessionData, body []byte) {
+func handleAdjustBonus(sess *network.GateSession, sd *SessionData, recog int32, body []byte) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
 
-	bonus := protocol.UnpackTNakedAbility(body)
+	bonus := protocol.UnpackTNakedAbility(decodeClientBinary(body))
 	if bonus == nil {
+		return
+	}
+	if recog < 0 {
 		return
 	}
 
@@ -542,6 +545,9 @@ func sendHeroLogon(sess *network.GateSession, hero *actor.Hero) {
 		LParam1: hero.GetFeature(),
 		LParam2: hero.Status,
 	}
+	if hero.Owner != nil {
+		wl.LTag2 = hero.Owner.ID
+	}
 	msg := &protocol.TDefaultMessage{
 		Recog:  hero.ID,
 		Ident:  protocol.SM_HEROLOGON,
@@ -550,19 +556,17 @@ func sendHeroLogon(sess *network.GateSession, hero *actor.Hero) {
 		Series: uint16(hero.Direction),
 	}
 
-	data := make([]byte, 0, protocol.SizeDefaultMessage+16)
-	data = append(data, msg.Pack()...)
-	data = append(data, wl.Pack()...)
+	data := append(msg.Pack(), []byte(protocol.EncodeBuffer(wl.Pack()))...)
 	sess.Send(network.EncodePacket(data))
 }
 
-func handleHeroLogout(sess *network.GateSession, sd *SessionData, param uint16) {
+func handleHeroLogout(sess *network.GateSession, sd *SessionData, heroID int32) {
 	if sd == nil || sd.Player == nil || sd.Player.MyHero == nil {
 		return
 	}
 
 	hero := sd.Player.MyHero
-	if hero.ID != int32(param) {
+	if heroID != 0 && hero.ID != heroID {
 		return
 	}
 
@@ -578,15 +582,72 @@ func handleHeroLogout(sess *network.GateSession, sd *SessionData, param uint16) 
 	sess.Send(network.EncodePacket(msg.Pack()))
 }
 
-func handleHeroTarget(sess *network.GateSession, sd *SessionData, param, tag uint16) {
+func handleHeroTarget(sess *network.GateSession, sd *SessionData, recog int32, param, tag uint16) {
 	if sd == nil || sd.Player == nil || sd.Player.MyHero == nil {
 		return
 	}
 
-	targetID := int32(param)
-	if target := actor.GetActorByID(targetID); target != nil {
-		sd.Player.MyHero.TargetID = targetID
+	targetID := recog
+	if targetID == 0 {
+		if obj := findActorAt(sd.Player.MapName, int(param), int(tag)); obj != nil {
+			targetID = obj.GetID()
+		}
 	}
+	if targetID != 0 {
+		if target := actor.GetActorByID(targetID); target != nil {
+			sd.Player.MyHero.TargetID = targetID
+		}
+	}
+}
+
+// frontPosition 返回角色朝向的相邻格坐标。
+func frontPosition(x, y int, dir byte) (int, int) {
+	switch dir & 7 {
+	case 0:
+		return x, y - 1
+	case 1:
+		return x + 1, y - 1
+	case 2:
+		return x + 1, y
+	case 3:
+		return x + 1, y + 1
+	case 4:
+		return x, y + 1
+	case 5:
+		return x - 1, y + 1
+	case 6:
+		return x - 1, y
+	default:
+		return x - 1, y - 1
+	}
+}
+
+// findPlayerAt 返回指定地图坐标上的在线玩家。
+func findPlayerAt(mapName string, x, y int) *actor.Player {
+	m := getMap(mapName)
+	if m == nil {
+		return nil
+	}
+	for _, obj := range m.GetPlayers() {
+		if p, ok := obj.(*actor.Player); ok && p != nil && p.X == x && p.Y == y {
+			return p
+		}
+	}
+	return nil
+}
+
+// resolvePosePlayer 按名称查找目标，找不到时取角色正面的玩家。
+func resolvePosePlayer(player *actor.Player, name string) *actor.Player {
+	if player == nil {
+		return nil
+	}
+	if name != "" {
+		if p := actor.FindPlayerByName(name); p != nil {
+			return p
+		}
+	}
+	x, y := frontPosition(player.X, player.Y, player.Direction)
+	return findPlayerAt(player.MapName, x, y)
 }
 
 func makeIndexFromParams(lo, hi uint16) int32 {
@@ -693,7 +754,7 @@ func handleStorageItem(sess *network.GateSession, sd *SessionData, param, tag ui
 	}
 
 	sendMessage(sess, protocol.SM_STORAGE_OK, 0, 0, 0, 0)
-	sendPacket(sess, protocol.SM_DELITEM, binary.LittleEndian.AppendUint32(nil, uint32(makeIndex)))
+	sendDelItem(sess, bagItem)
 }
 
 func handleTakeBackStorageItem(sess *network.GateSession, sd *SessionData, param, tag uint16) {
@@ -714,7 +775,7 @@ func handleTakeBackStorageItem(sess *network.GateSession, sd *SessionData, param
 		return
 	}
 
-	sendMessage(sess, protocol.SM_TAKEBACKSTORAGEITEM_OK, 0, 0, 0, 0)
+	sendMessage(sess, protocol.SM_TAKEBACKSTORAGEITEM_OK, 0, 0, 0, makeIndex)
 	sendItemUpdate(sess, bagItem)
 }
 
@@ -727,29 +788,29 @@ func sendDealMenu(sess *network.GateSession, partnerName string) {
 	sess.Send(network.EncodePacket(data))
 }
 
-func sendDealRemoteAddItem(sess *network.GateSession, item *actor.TItem) {
-	if sess == nil || item == nil {
+func sendDealRemoteAddItem(sess *network.GateSession, itemObj *actor.TItem) {
+	if sess == nil || itemObj == nil {
 		return
 	}
-	protoItem := actor.TItemToProtocolTUserItem(item)
-	if protoItem == nil {
+	body := clientItemBody(itemObj)
+	if body == nil {
 		return
 	}
-	msg := &protocol.TDefaultMessage{Ident: protocol.SM_DEALREMOTEADDITEM}
-	data := append(msg.Pack(), protoItem.Pack()...)
+	msg := &protocol.TDefaultMessage{Ident: protocol.SM_DEALREMOTEADDITEM, Series: 1}
+	data := append(msg.Pack(), body...)
 	sess.Send(network.EncodePacket(data))
 }
 
-func sendDealRemoteDelItem(sess *network.GateSession, item *actor.TItem) {
-	if sess == nil || item == nil {
+func sendDealRemoteDelItem(sess *network.GateSession, itemObj *actor.TItem) {
+	if sess == nil || itemObj == nil {
 		return
 	}
-	protoItem := actor.TItemToProtocolTUserItem(item)
-	if protoItem == nil {
+	body := clientItemBody(itemObj)
+	if body == nil {
 		return
 	}
 	msg := &protocol.TDefaultMessage{Ident: protocol.SM_DEALREMOTEDELITEM, Series: 1}
-	data := append(msg.Pack(), protoItem.Pack()...)
+	data := append(msg.Pack(), body...)
 	sess.Send(network.EncodePacket(data))
 }
 
@@ -758,8 +819,8 @@ func handleDealTry(sess *network.GateSession, sd *SessionData, body []byte) {
 		return
 	}
 
-	targetName := strings.TrimRight(string(body), " \x00")
-	target := PlayerMgr.GetPlayerByName(targetName)
+	targetName := strings.TrimSpace(decodeClientText(body))
+	target := resolvePosePlayer(sd.Player, targetName)
 	if target == nil || target == sd.Player {
 		sendMessage(sess, protocol.SM_DEALTRY_FAIL, 0, 0, 0, 0)
 		return
@@ -776,7 +837,7 @@ func handleDealTry(sess *network.GateSession, sd *SessionData, body []byte) {
 	}
 }
 
-func handleDealAddItem(sess *network.GateSession, sd *SessionData, param uint16) {
+func handleDealAddItem(sess *network.GateSession, sd *SessionData, makeIndex int32, body []byte) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
@@ -787,12 +848,17 @@ func handleDealAddItem(sess *network.GateSession, sd *SessionData, param uint16)
 		return
 	}
 
-	makeIndex := int32(param)
+	itemName := strings.TrimSpace(decodeClientText(body))
 	var bagItem *actor.TItem
 	for _, it := range sd.Player.BagItems {
 		if it != nil && it.MakeIndex == makeIndex {
 			bagItem = it
 			break
+		}
+	}
+	if bagItem != nil && itemName != "" {
+		if attr := item.GetItemByIndex(int(bagItem.Index)); attr != nil && !strings.EqualFold(attr.Name, itemName) {
+			bagItem = nil
 		}
 	}
 	if bagItem == nil {
@@ -813,7 +879,7 @@ func handleDealAddItem(sess *network.GateSession, sd *SessionData, param uint16)
 	}
 }
 
-func handleDealDelItem(sess *network.GateSession, sd *SessionData, param uint16) {
+func handleDealDelItem(sess *network.GateSession, sd *SessionData, makeIndex int32, body []byte) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
@@ -824,7 +890,7 @@ func handleDealDelItem(sess *network.GateSession, sd *SessionData, param uint16)
 		return
 	}
 
-	makeIndex := int32(param)
+	itemName := strings.TrimSpace(decodeClientText(body))
 
 	var tradeItem *actor.TItem
 	for _, it := range trade.Player1Items {
@@ -842,6 +908,13 @@ func handleDealDelItem(sess *network.GateSession, sd *SessionData, param uint16)
 		}
 	}
 
+	if tradeItem != nil && itemName != "" {
+		if attr := item.GetItemByIndex(int(tradeItem.Index)); attr != nil && !strings.EqualFold(attr.Name, itemName) {
+			sendMessage(sess, protocol.SM_DEALDELITEM_FAIL, 0, 0, 0, 0)
+			return
+		}
+	}
+
 	if err := actor.DefaultTradeManager.RemoveItem(trade, sd.Player, makeIndex); err != nil {
 		sendMessage(sess, protocol.SM_DEALDELITEM_FAIL, 0, 0, 0, 0)
 		return
@@ -855,7 +928,7 @@ func handleDealDelItem(sess *network.GateSession, sd *SessionData, param uint16)
 	}
 }
 
-func handleDealChgGold(sess *network.GateSession, sd *SessionData, param uint16) {
+func handleDealChgGold(sess *network.GateSession, sd *SessionData, gold int32) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
@@ -866,18 +939,30 @@ func handleDealChgGold(sess *network.GateSession, sd *SessionData, param uint16)
 		return
 	}
 
-	gold := int32(param)
 	if err := actor.DefaultTradeManager.AddGold(trade, sd.Player, gold); err != nil {
-		sendMessage(sess, protocol.SM_DEALCHGGOLD_FAIL, 0, 0, 0, 0)
+		sendMessage(sess, protocol.SM_DEALCHGGOLD_FAIL,
+			uint16(sd.Player.Gold&0xFFFF), uint16((sd.Player.Gold>>16)&0xFFFF), 0, tradeGoldFor(trade, sd.Player))
 		return
 	}
 
-	sendMessage(sess, protocol.SM_DEALCHGGOLD_OK, param, 0, 0, 0)
+	dealGold := tradeGoldFor(trade, sd.Player)
+	sendMessage(sess, protocol.SM_DEALCHGGOLD_OK,
+		uint16(sd.Player.Gold&0xFFFF), uint16((sd.Player.Gold>>16)&0xFFFF), 0, dealGold)
 	if partner := sd.Player.GetTradePartner(); partner != nil {
 		if ps := findSession(partner); ps != nil {
-			sendMessage(ps, protocol.SM_DEALREMOTECHGGOLD, param, 0, 0, 0)
+			sendMessage(ps, protocol.SM_DEALREMOTECHGGOLD, 0, 0, 0, dealGold)
 		}
 	}
+}
+
+func tradeGoldFor(trade *actor.TTradeInfo, player *actor.Player) int32 {
+	if trade == nil || player == nil {
+		return 0
+	}
+	if player == trade.Player2 {
+		return trade.Player2Gold
+	}
+	return trade.Player1Gold
 }
 
 func handleDealEnd(sess *network.GateSession, sd *SessionData) {
@@ -1107,7 +1192,7 @@ func handleGuildUpdateNotice(sess *network.GateSession, sd *SessionData, body []
 		return
 	}
 
-	g.Notice = strings.TrimRight(string(body), " \x00")
+	g.Notice = strings.TrimSpace(decodeClientText(body))
 	logger.Info("Guild notice updated", zap.String("guild", g.Name), zap.String("notice", g.Notice))
 
 	sendSystemMessage(sess, "行会公告已更新")
@@ -1297,8 +1382,10 @@ func handleQueryUserState(sess *network.GateSession, sd *SessionData, param uint
 	sess.Send(network.EncodePacket(data))
 }
 
-func handleGetRanking(sess *network.GateSession, sd *SessionData, param, tag uint16, self bool) {
+func handleGetRanking(sess *network.GateSession, sd *SessionData, recog int32, param, tag uint16, self bool) {
 	rankingType := ranking.RankingType(param)
+	_ = recog
+	_ = tag
 	rm := ranking.DefaultRankingManager
 
 	var sb strings.Builder
@@ -1331,7 +1418,7 @@ func handleGuildAddMember(sess *network.GateSession, sd *SessionData, body []byt
 		return
 	}
 
-	targetName := strings.TrimRight(string(body), " \x00")
+	targetName := strings.TrimSpace(decodeClientText(body))
 	if targetName == "" {
 		sendMessage(sess, protocol.SM_GUILDADDMEMBER_FAIL, 2, 0, 0, 0)
 		return
@@ -1386,7 +1473,7 @@ func handleGuildDelMember(sess *network.GateSession, sd *SessionData, body []byt
 		return
 	}
 
-	targetName := strings.TrimRight(string(body), " \x00")
+	targetName := strings.TrimSpace(decodeClientText(body))
 	if targetName == "" {
 		sendMessage(sess, protocol.SM_GUILDDELMEMBER_FAIL, 2, 0, 0, 0)
 		return

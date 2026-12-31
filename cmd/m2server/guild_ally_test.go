@@ -40,7 +40,7 @@ func setupGuildAllyTest(t *testing.T) (*actor.Player, *SessionData, *guild.TGuil
 func TestGuildAlly(t *testing.T) {
 	_, sd, own, target := setupGuildAllyTest(t)
 
-	handleGuildAlly(sd.Session, sd, []byte("目标行会"))
+	handleGuildAlly(sd.Session, sd, encodeTextBody("目标行会"))
 
 	if len(own.AllyList) != 1 || own.AllyList[0] != target.ID {
 		t.Fatalf("ally should be added: %+v", own.AllyList)
@@ -54,7 +54,7 @@ func TestGuildAllyRequiresLeader(t *testing.T) {
 	player, sd, own, _ := setupGuildAllyTest(t)
 	player.GuildRank = 3
 
-	handleGuildAlly(sd.Session, sd, []byte("目标行会"))
+	handleGuildAlly(sd.Session, sd, encodeTextBody("目标行会"))
 
 	if len(own.AllyList) != 0 {
 		t.Fatal("non-leader should not create alliance")
@@ -64,7 +64,7 @@ func TestGuildAllyRequiresLeader(t *testing.T) {
 func TestGuildAllyUnknownGuild(t *testing.T) {
 	_, sd, own, _ := setupGuildAllyTest(t)
 
-	handleGuildAlly(sd.Session, sd, []byte("不存在的行会"))
+	handleGuildAlly(sd.Session, sd, encodeTextBody("不存在的行会"))
 
 	if len(own.AllyList) != 0 {
 		t.Fatal("unknown guild should not create alliance")
@@ -75,7 +75,7 @@ func TestGuildBreakAlly(t *testing.T) {
 	_, sd, own, target := setupGuildAllyTest(t)
 
 	guild.DefaultGuildManager.AddAlly(own.ID, target.ID)
-	handleGuildBreakAlly(sd.Session, sd, []byte("目标行会"))
+	handleGuildBreakAlly(sd.Session, sd, encodeTextBody("目标行会"))
 
 	if len(own.AllyList) != 0 {
 		t.Fatalf("ally should be removed: %+v", own.AllyList)
@@ -88,7 +88,7 @@ func TestGuildBreakAllyRequiresLeader(t *testing.T) {
 	guild.DefaultGuildManager.AddAlly(own.ID, target.ID)
 	player.GuildRank = 2
 
-	handleGuildBreakAlly(sd.Session, sd, []byte("目标行会"))
+	handleGuildBreakAlly(sd.Session, sd, encodeTextBody("目标行会"))
 
 	if len(own.AllyList) != 1 {
 		t.Fatal("non-leader should not break alliance")

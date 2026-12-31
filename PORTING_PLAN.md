@@ -844,6 +844,18 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
 端到端验证（4 进程）：`loginsrv 15500`、`logingate 7000`、`rungate 7200`、`m2server 16000`
 完成 `CM_QUERYCHR`/`CM_NEWCHR`/`CM_SELCHR`/`CM_TURN`/`CM_WALK`/`CM_HIT` 全链路。
 
+## 46. 客户端协议全面对齐（已完成）
+
+对照 `HeroMirClient` 实际客户端源码（`ClMain.pas`/`FState.pas`/`Actor.pas`/`PlayScn.pas`）修正协议细节：
+
+- **RunGate body 边界**：入站仅 `DecodeBuffer` 前 16 字符消息头，body 原样转发；出站仅编码 12 字节消息头，body 由 M2Server 预编码一次（修复文本双重编码、`CM_STARTSTORE` 的 `/` 分隔 chunk 无法整段解码等问题）
+- **入站 body**：M2Server 统一严格解码；登录/聊天/NPC/商店/摆摊/寄售/组队/行会/英雄背包等文本 body 均走 `DecodeBuffer`
+- **入站消息字段**：`CM_CLICKNPC`/`CM_QUERYUSERNAME`/`CM_DEAL*`/`CM_DUEL*`/`CM_DROPGOLD`/`CM_MAGICKEYCHANGE`/`CM_HEROMAGICKEYCHANGE`/`CM_HEROTARGET`/`CM_HEROGROUPATTACK`/`CM_OPENITEMBOX`/`CM_REPAIRFIRDRAGON`/`CM_SENDSELLOFF*`/`CM_SENDCHANGEITEM`/`CM_STARTSTORE`/`CM_QUERYSTORE`/`CM_BUYSTOREITEM`/`CM_BUYSHOPITEM`/`CM_GETSELBOXITEM*` 等字段位置修正
+- **空 body 交互**：交易/决斗 `CM_DEALTRY`/`CM_DUELTRY` 按角色朝向取面前玩家；组队创建要求目标玩家
+- **出站编码与头字段**：ability/subability/health/gold/weight/durachange/useitems/bagitems/magiclist/items/items show-hide/hero ability/hero logon/movement action/group-guild chat/deal-duel/market/store 等按客户端 `DecodeString`/`DecodeBuffer`  expectations 对齐
+- **商店/寄售**：`SM_SENDGOODSLIST`/`SM_SENDSELLOFFGOODSLIST` 头字段与编码层级、`SM_BUYITEM_SUCCESS`/`SM_USERSELLITEM_OK`/`SM_SENDBUYPRICE`/`SM_SENDREPAIRCOST`/`SM_USERREPAIRITEM_OK` 字段语义
+- **ItemManager**：掉落物与 `TUserItem.MakeIndex` 同步
+
 ## 47. 后续任务（按优先级）
 
 ### P0 协议与基础数据

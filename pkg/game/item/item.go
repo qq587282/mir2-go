@@ -510,6 +510,9 @@ func (im *ItemManager) AddItem(item *ItemDrop) int32 {
 	defer im.Mutex.Unlock()
 
 	item.MakeIndex = im.NextIndex
+	if item.Item != nil {
+		item.Item.MakeIndex = item.MakeIndex
+	}
 	im.NextIndex++
 	im.Items[item.MakeIndex] = item
 	return item.MakeIndex

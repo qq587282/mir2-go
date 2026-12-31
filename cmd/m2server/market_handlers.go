@@ -74,14 +74,14 @@ func trimNul(s string) string {
 }
 
 // handleSellOffGoodsList 处理集市寄售列表查询 (CM_SENDSELLOFFGOODSLIST)。
-func handleSellOffGoodsList(sess *network.GateSession, sd *SessionData, param, tag uint16, body []byte) {
+func handleSellOffGoodsList(sess *network.GateSession, sd *SessionData, listType int32, page uint16, body []byte) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
 
-	listType := int(param)
-	page := int(tag)
-	itemName := trimNul(string(body))
+	lt := int(listType)
+	pg := int(page)
+	itemName := strings.TrimSpace(decodeClientText(body))
 
 	engine := getSellEngine()
 
@@ -90,24 +90,31 @@ func handleSellOffGoodsList(sess *network.GateSession, sd *SessionData, param, t
 		pages int
 	)
 
-	switch listType {
+	switch lt {
 	case market.ListTypeMine:
-		list, pages = engine.ListByChar(sd.Player.Name, page)
+		list, pages = engine.ListByChar(sd.Player.Name, pg)
 	case market.ListTypeSold:
-		list, pages = engine.ListBySold(sd.Player.Name, page)
+		list, pages = engine.ListBySold(sd.Player.Name, pg)
 	case market.ListTypeSearch:
-		list, pages = engine.ListByItemName(itemName, page)
+		list, pages = engine.ListByItemName(itemName, pg)
 	default:
-		list, pages = engine.List(listType, page)
+		list, pages = engine.List(lt, pg)
 	}
 
-	data := buildSellItemList(list, sd.Player.Name)
-	sendPacketWithSeries(sess, protocol.SM_SENDSELLOFFGOODSLIST, param, tag, uint16(pages), data)
+	data := encodeTextBody(string(buildSellItemList(list, sd.Player.Name)))
+	msg := &protocol.TDefaultMessage{
+		Ident: protocol.SM_SENDSELLOFFGOODSLIST,
+		Recog: listType,
+		Param: page,
+		Tag:   uint16(pages),
+	}
+	packet := append(msg.Pack(), data...)
+	sess.Send(network.EncodePacket(packet))
 
 	logger.Debug("Sell-off goods list sent",
 		zap.String("player", sd.Player.Name),
-		zap.Int("type", listType),
-		zap.Int("page", page),
+		zap.Int("type", lt),
+		zap.Int("page", pg),
 		zap.Int("pages", pages),
 		zap.Int("count", len(list)),
 	)
@@ -146,19 +153,22 @@ func buildSellItemList(list []*market.SellOffInfo, selfName string) []byte {
 }
 
 // handleSellOffItem 处理物品上架 (CM_SENDSELLOFFITEM)。
-func handleSellOffItem(sess *network.GateSession, sd *SessionData, param, tag, series uint16, body []byte) {
+func handleSellOffItem(sess *network.GateSession, sd *SessionData, recog int32, param, tag uint16, body []byte) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
 
-	makeIndex := makeLong(tag, series)
-	text := trimNul(string(body))
+	makeIndex := makeLong(param, tag)
+	text := strings.TrimSpace(decodeClientText(body))
 
 	parts := strings.SplitN(text, "/", 2)
-	itemName := strings.TrimSpace(parts[0])
 	sellGold := int32(0)
+	itemName := ""
 	if len(parts) == 2 {
-		fmt.Sscanf(strings.TrimSpace(parts[1]), "%d", &sellGold)
+		fmt.Sscanf(strings.TrimSpace(parts[0]), "%d", &sellGold)
+		itemName = strings.TrimSpace(parts[1])
+	} else {
+		itemName = text
 	}
 
 	player := sd.Player
@@ -225,22 +235,21 @@ func handleSellOffItem(sess *network.GateSession, sd *SessionData, param, tag, s
 }
 
 func sendSellOffResult(sess *network.GateSession, ident uint16, code int32) {
-	param := uint16(int16(code))
-	sendMessage(sess, ident, param, 0, 0, 0)
+	sendMessage(sess, ident, 0, 0, 0, code)
 }
 
 // handleBuySellOffItem 处理购买寄售物品 (CM_SENDBUYSELLOFFITEM / CM_SENDQUERYSELLOFFITEM)。
-func handleBuySellOffItem(sess *network.GateSession, sd *SessionData, ident, param, tag, series uint16, body []byte) {
+func handleBuySellOffItem(sess *network.GateSession, sd *SessionData, ident uint16, recog int32, param, tag uint16, body []byte) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
 
 	player := sd.Player
-	makeIndex := makeLong(tag, series)
-	itemName := trimNul(string(body))
+	makeIndex := makeLong(param, tag)
+	itemName := strings.TrimSpace(decodeClientText(body))
 
 	if ident == protocol.CM_SENDQUERYSELLOFFITEM {
-		handleQuerySellOffDetail(sess, sd, itemName, param, int(series))
+		handleQuerySellOffDetail(sess, sd, itemName, uint16(recog), int(tag))
 		return
 	}
 
@@ -346,20 +355,16 @@ func sendBuySellOffResult(sess *network.GateSession, code int32) {
 }
 
 func sendBuySellResult(sess *network.GateSession, ident uint16, code int32, gold int32) {
-	if ident == protocol.SM_SENDBUYSELLOFFITEM_OK {
-		sendMessage(sess, ident, uint16(int16(code)), uint16(gold&0xFFFF), uint16((gold>>16)&0xFFFF), 0)
-		return
-	}
-	sendMessage(sess, ident, uint16(int16(code)), 0, 0, 0)
+	sendMessage(sess, ident, 0, 0, 0, code)
 }
 
 // handleGetSellItemGold 取回已售出物品的金币 (CM_SENDGETSELLITEMGOLD)。
-func handleGetSellItemGold(sess *network.GateSession, sd *SessionData, param, tag, series uint16) {
+func handleGetSellItemGold(sess *network.GateSession, sd *SessionData, param, tag uint16, body []byte) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
 
-	makeIndex := makeLong(tag, series)
+	makeIndex := makeLong(param, tag)
 	player := sd.Player
 
 	gold, tax, ok := getSellEngine().TakeGold(player.Name, makeIndex)
@@ -379,6 +384,52 @@ func handleGetSellItemGold(sess *network.GateSession, sd *SessionData, param, ta
 		zap.Int32("gold", gold),
 		zap.Int32("tax", tax),
 	)
+}
+
+// handleChangeItem 处理 CM_SENDCHANGEITEM：检验物品并进入脚本 @ChangeItems 流程。
+func handleChangeItem(sess *network.GateSession, sd *SessionData, recog int32, param, tag uint16, body []byte) {
+	if sd == nil || sd.Player == nil {
+		return
+	}
+
+	player := sd.Player
+	makeIndex := makeLong(param, tag)
+	itemName := strings.TrimSpace(decodeClientText(body))
+
+	var bagItem *actor.TItem
+	for _, it := range player.BagItems {
+		if it != nil && it.MakeIndex == makeIndex {
+			bagItem = it
+			break
+		}
+	}
+	if bagItem == nil {
+		sendMessage(sess, protocol.SM_SENDCHANGEITEM_FAIL, 0, 0, 0, 0)
+		return
+	}
+	attr := item.GetItemByIndex(int(bagItem.Index))
+	if attr == nil || (itemName != "" && !strings.EqualFold(attr.Name, itemName)) {
+		sendMessage(sess, protocol.SM_SENDCHANGEITEM_FAIL, 0, 0, 0, 0)
+		return
+	}
+
+	np := NpcMgr.GetNPC(recog)
+	if np == nil {
+		sendMessage(sess, protocol.SM_SENDCHANGEITEM_FAIL, 0, 0, 0, 0)
+		return
+	}
+	script := loadNPCScript(npcScriptPath(np))
+	if script == nil {
+		sendMessage(sess, protocol.SM_SENDCHANGEITEM_FAIL, 0, 0, 0, 0)
+		return
+	}
+	if _, ok := script.Labels["ChangeItems"]; !ok {
+		sendMessage(sess, protocol.SM_SENDCHANGEITEM_FAIL, 0, 0, 0, 0)
+		return
+	}
+
+	sd.NPC = np
+	runNPCScript(sess, sd, script, "@ChangeItems")
 }
 
 func sendPacketWithSeries(sess *network.GateSession, ident, param, tag, series uint16, body []byte) {

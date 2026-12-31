@@ -14,7 +14,7 @@ import (
 
 const storeViewRange = 12
 
-func handleStartStore(sess *network.GateSession, sd *SessionData, param uint16, body []byte) {
+func handleStartStore(sess *network.GateSession, sd *SessionData, count int32, body []byte) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
@@ -32,9 +32,8 @@ func handleStartStore(sess *network.GateSession, sd *SessionData, param uint16, 
 	}
 
 	text := trimNul(string(body))
-	count := int(param)
 
-	entries := make([]*protocol.TItemIndex, 0, count)
+	entries := make([]*protocol.TItemIndex, 0, int(count))
 	for _, part := range strings.Split(text, "/") {
 		if part == "" {
 			continue
@@ -51,7 +50,7 @@ func handleStartStore(sess *network.GateSession, sd *SessionData, param uint16, 
 		entries = append(entries, idx)
 	}
 
-	if len(entries) == 0 || len(entries) != count || len(entries) > actor.MaxStoreItems {
+	if len(entries) == 0 || int32(len(entries)) != count || len(entries) > actor.MaxStoreItems {
 		sendMessage(sess, protocol.SM_SENDSTARTSTORE_FAIL, 0, 0, 0, 0)
 		return
 	}
@@ -115,12 +114,12 @@ func handleStopStore(sess *network.GateSession, sd *SessionData) {
 	logger.Info("Player closed stall", zap.String("player", player.Name))
 }
 
-func handleQueryStore(sess *network.GateSession, sd *SessionData, param, tag, series uint16) {
+func handleQueryStore(sess *network.GateSession, sd *SessionData, targetID int32, x, y uint16) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
 
-	target := PlayerMgr.GetPlayer(int32(param))
+	target := PlayerMgr.GetPlayer(targetID)
 	if target == nil || !target.Store || target.StoreItems == nil {
 		return
 	}
@@ -129,7 +128,7 @@ func handleQueryStore(sess *network.GateSession, sd *SessionData, param, tag, se
 		return
 	}
 
-	if abs(target.X-int(tag)) > storeViewRange || abs(target.Y-int(series)) > storeViewRange {
+	if abs(target.X-int(x)) > storeViewRange || abs(target.Y-int(y)) > storeViewRange {
 		return
 	}
 
@@ -138,13 +137,13 @@ func handleQueryStore(sess *network.GateSession, sd *SessionData, param, tag, se
 	sendPacket(sess, protocol.SM_USERSTOREITEMS, []byte(data))
 }
 
-func handleBuyStoreItem(sess *network.GateSession, sd *SessionData, param uint16, body []byte) {
+func handleBuyStoreItem(sess *network.GateSession, sd *SessionData, targetID int32, body []byte) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
 
 	buyer := sd.Player
-	target := PlayerMgr.GetPlayer(int32(param))
+	target := PlayerMgr.GetPlayer(targetID)
 	if target == nil || target == buyer || !target.Store || !target.Alive {
 		sendStoreBuyFail(sess, -4, 0)
 		return
@@ -155,7 +154,7 @@ func handleBuyStoreItem(sess *network.GateSession, sd *SessionData, param uint16
 		return
 	}
 
-	parts := strings.SplitN(trimNul(string(body)), "/", 2)
+	parts := strings.SplitN(strings.TrimSpace(decodeClientText(body)), "/", 2)
 	if len(parts) != 2 {
 		sendStoreBuyFail(sess, -2, 0)
 		return

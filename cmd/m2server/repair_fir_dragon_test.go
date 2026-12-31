@@ -71,7 +71,7 @@ func TestHandleRepairFirDragon(t *testing.T) {
 	player.BagItems = append(player.BagItems, it)
 
 	sess, _ := newTestSession()
-	handleRepairFirDragon(sess, &SessionData{Player: player}, uint16(it.MakeIndex), 2, 0, []byte("木剑"))
+	handleRepairFirDragon(sess, &SessionData{Player: player}, it.MakeIndex, 2, encodeTextBody("木剑"))
 
 	if player.BagItems[0].Dura != 20 {
 		t.Fatalf("item should be repaired, dura=%d", player.BagItems[0].Dura)
@@ -97,7 +97,7 @@ func TestHandleRepairFirDragonWithoutScale(t *testing.T) {
 	player.BagItems = append(player.BagItems, it)
 
 	sess, _ := newTestSession()
-	handleRepairFirDragon(sess, &SessionData{Player: player}, uint16(it.MakeIndex), 2, 0, []byte("木剑"))
+	handleRepairFirDragon(sess, &SessionData{Player: player}, it.MakeIndex, 2, encodeTextBody("木剑"))
 
 	if player.BagItems[0].Dura != 5 {
 		t.Fatalf("item should not be repaired without scale, dura=%d", player.BagItems[0].Dura)
@@ -121,7 +121,7 @@ func TestHandleRepairFirDragonWrongName(t *testing.T) {
 	player.BagItems = append(player.BagItems, it)
 
 	sess, _ := newTestSession()
-	handleRepairFirDragon(sess, &SessionData{Player: player}, uint16(it.MakeIndex), 2, 0, []byte("错误名称"))
+	handleRepairFirDragon(sess, &SessionData{Player: player}, it.MakeIndex, 2, encodeTextBody("错误名称"))
 
 	if player.BagItems[0].Dura != 5 {
 		t.Fatal("item should not be repaired with wrong name")

@@ -127,7 +127,7 @@ func TestQueryStore(t *testing.T) {
 	handleStartStore(sdA.Session, sdA, 1, []byte(encodeStoreEntry(t, "炼狱", 21, 900, 0)))
 	receivePackets(sdA.Session.SendChan)
 
-	handleQueryStore(sdB.Session, sdB, uint16(seller.ID), uint16(seller.X), uint16(seller.Y))
+	handleQueryStore(sdB.Session, sdB, seller.ID, uint16(seller.X), uint16(seller.Y))
 
 	var body []byte
 	for _, pkt := range receivePackets(sdB.Session.SendChan) {
@@ -167,7 +167,7 @@ func TestBuyStoreItem(t *testing.T) {
 	handleStartStore(sdA.Session, sdA, 1, []byte(encodeStoreEntry(t, "炼狱", 31, 1000, 0)))
 	receivePackets(sdA.Session.SendChan)
 
-	handleBuyStoreItem(sdB.Session, sdB, uint16(seller.ID), []byte("炼狱/31"))
+	handleBuyStoreItem(sdB.Session, sdB, seller.ID, encodeTextBody("炼狱/31"))
 
 	if buyer.Gold != 4000 || seller.Gold != 1100 {
 		t.Fatalf("unexpected gold: buyer=%d seller=%d", buyer.Gold, seller.Gold)
@@ -201,7 +201,7 @@ func TestBuyStoreItemNotEnoughGold(t *testing.T) {
 	handleStartStore(sdA.Session, sdA, 1, []byte(encodeStoreEntry(t, "炼狱", 41, 1000, 0)))
 	receivePackets(sdA.Session.SendChan)
 
-	handleBuyStoreItem(sdB.Session, sdB, uint16(seller.ID), []byte("炼狱/41"))
+	handleBuyStoreItem(sdB.Session, sdB, seller.ID, encodeTextBody("炼狱/41"))
 
 	if !seller.Store || len(seller.BagItems) != 1 {
 		t.Fatal("item should stay in stall")

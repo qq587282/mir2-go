@@ -66,7 +66,7 @@ func sendDuelMenuMessage(player *actor.Player, partnerName string) {
 		return
 	}
 	if sess := findSession(player); sess != nil {
-		sendPacket(sess, protocol.SM_DUELMENU, []byte(partnerName))
+		sendPacket(sess, protocol.SM_DUELMENU, encodeTextBody(partnerName))
 	}
 }
 
@@ -76,9 +76,10 @@ func handleDuelTry(sess *network.GateSession, sd *SessionData, body []byte) {
 	}
 
 	player := sd.Player
-	targetName := strings.TrimSpace(trimNul(string(body)))
+	targetName := strings.TrimSpace(decodeClientText(body))
+	target := resolvePosePlayer(player, targetName)
 
-	if targetName == "" || targetName == player.Name {
+	if target == nil || target == player {
 		sendMessage(sess, protocol.SM_DUELTRY_FAIL, 0, 0, 0, 0)
 		return
 	}
@@ -88,8 +89,7 @@ func handleDuelTry(sess *network.GateSession, sd *SessionData, body []byte) {
 		return
 	}
 
-	target := actor.FindPlayerByName(targetName)
-	if target == nil || !target.Alive || target.MapName != player.MapName {
+	if !target.Alive || target.MapName != player.MapName {
 		sendMessage(sess, protocol.SM_DUELTRY_FAIL, 0, 0, 0, 0)
 		return
 	}
@@ -142,14 +142,13 @@ func startDuel(player, target *actor.Player) {
 	target.DuelLastTick = time.Now()
 }
 
-func handleDuelAddItem(sess *network.GateSession, sd *SessionData, param uint16, body []byte) {
+func handleDuelAddItem(sess *network.GateSession, sd *SessionData, makeIndex int32, body []byte) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
 
 	player := sd.Player
-	makeIndex := int32(param)
-	itemName := strings.TrimSpace(trimNul(string(body)))
+	itemName := strings.TrimSpace(decodeClientText(body))
 
 	if player.DuelCreat == nil || !player.Dueling || player.DuelOK {
 		sendMessage(sess, protocol.SM_DUELADDITEM_FAIL, 0, 0, 0, 0)
@@ -220,14 +219,13 @@ func sendDuelItemToPartner(player *actor.Player, ident uint16, bagItem *actor.TI
 	sess.Send(network.EncodePacket(data))
 }
 
-func handleDuelDelItem(sess *network.GateSession, sd *SessionData, param uint16, body []byte) {
+func handleDuelDelItem(sess *network.GateSession, sd *SessionData, makeIndex int32, body []byte) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
 
 	player := sd.Player
-	makeIndex := int32(param)
-	itemName := strings.TrimSpace(trimNul(string(body)))
+	itemName := strings.TrimSpace(decodeClientText(body))
 
 	if player.DuelCreat == nil || !player.Dueling || player.DuelCreat.DuelOK {
 		sendMessage(sess, protocol.SM_DUELDELITEM_FAIL, 0, 0, 0, 0)
@@ -262,35 +260,37 @@ func handleDuelDelItem(sess *network.GateSession, sd *SessionData, param uint16,
 	sendDuelItemToPartner(player, protocol.SM_DUELREMOTEDELITEM, duelItem)
 }
 
-func handleDuelChgGold(sess *network.GateSession, sd *SessionData, param uint16) {
+func handleDuelChgGold(sess *network.GateSession, sd *SessionData, gold int32) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
 
 	player := sd.Player
-	gold := int32(param)
 
 	if player.DuelCreat == nil || !player.Dueling {
 		return
 	}
 
 	if gold < 0 {
-		sendMessage(sess, protocol.SM_DUELCHGGOLD_FAIL, uint16(player.DuelGold), uint16(player.Gold&0xFFFF), uint16((player.Gold>>16)&0xFFFF), 0)
+		sendMessage(sess, protocol.SM_DUELCHGGOLD_FAIL,
+			uint16(player.Gold&0xFFFF), uint16((player.Gold>>16)&0xFFFF), 0, player.DuelGold)
 		return
 	}
 
 	if player.DuelCreat.DuelOK || player.Gold+player.DuelGold < gold {
-		sendMessage(sess, protocol.SM_DUELCHGGOLD_FAIL, uint16(player.DuelGold), uint16(player.Gold&0xFFFF), uint16((player.Gold>>16)&0xFFFF), 0)
+		sendMessage(sess, protocol.SM_DUELCHGGOLD_FAIL,
+			uint16(player.Gold&0xFFFF), uint16((player.Gold>>16)&0xFFFF), 0, player.DuelGold)
 		return
 	}
 
 	player.Gold = player.Gold + player.DuelGold - gold
 	player.DuelGold = gold
 
-	sendMessage(sess, protocol.SM_DUELCHGGOLD_OK, uint16(player.DuelGold), uint16(player.Gold&0xFFFF), uint16((player.Gold>>16)&0xFFFF), 0)
+	sendMessage(sess, protocol.SM_DUELCHGGOLD_OK,
+		uint16(player.Gold&0xFFFF), uint16((player.Gold>>16)&0xFFFF), 0, player.DuelGold)
 
 	if partnerSess := findSession(player.DuelCreat); partnerSess != nil {
-		sendMessage(partnerSess, protocol.SM_DUELREMOTECHGGOLD, uint16(player.DuelGold), 0, 0, 0)
+		sendMessage(partnerSess, protocol.SM_DUELREMOTECHGGOLD, 0, 0, 0, player.DuelGold)
 	}
 }
 

@@ -46,10 +46,10 @@ func handleButch(sess *network.GateSession, sd *SessionData, param uint16, tag, 
 	}
 
 	player.Direction = byte(tag & 0x07)
-	broadcastMessage(player, protocol.RM_BUTCH, tag, 0x0000, 0, player.ID)
+	broadcastMessage(player, protocol.SM_BUTCH, uint16(player.X), uint16(player.Y), uint16(player.Direction), player.ID)
 
 	if skeleton {
-		broadcastMessage(player, protocol.RM_SKELETON, uint16(mon.X), uint16(mon.Y), 0, mon.ID)
+		broadcastMessage(player, protocol.SM_SKELETON, uint16(mon.X), uint16(mon.Y), 0, mon.ID)
 		if gm := getMap(mon.MapName); gm != nil {
 			gm.DelMonster(mon.ID)
 		}

@@ -12,34 +12,42 @@ import (
 )
 
 // handleHeroGroupAttack 处理 CM_HEROGROUPATTACK：让英雄协同主人攻击目标。
-func handleHeroGroupAttack(sess *network.GateSession, sd *SessionData, param uint16) {
+func handleHeroGroupAttack(sess *network.GateSession, sd *SessionData, recog int32, param, tag uint16) {
 	if sd == nil || sd.Player == nil || sd.Player.MyHero == nil {
 		return
 	}
 
 	hero := sd.Player.MyHero
-	targetID := int32(param)
+	targetID := recog
+	if targetID == 0 {
+		if obj := findActorAt(sd.Player.MapName, int(param), int(tag)); obj != nil {
+			targetID = obj.GetID()
+		}
+	}
 
-	if target := findActorAnywhere(sd.Player.MapName, targetID); target != nil {
-		hero.TargetID = targetID
+	if targetID != 0 {
+		if target := findActorAnywhere(sd.Player.MapName, targetID); target != nil {
+			hero.TargetID = targetID
+		}
 	}
 }
 
-// handleHeroMagicKeyChange 处理 CM_HEROMAGICKEYCHANGE：调整英雄技能快捷栏。
-func handleHeroMagicKeyChange(sess *network.GateSession, sd *SessionData, param, tag uint16) {
+// handleHeroMagicKeyChange 处理 CM_HEROMAGICKEYCHANGE：切换英雄技能到 F1 快捷栏。
+func handleHeroMagicKeyChange(sess *network.GateSession, sd *SessionData, magicIdx int32) {
 	if sd == nil || sd.Player == nil || sd.Player.MyHero == nil {
 		return
 	}
 
 	hero := sd.Player.MyHero
-	magicIdx := param
-	key := uint8(tag)
-
 	for _, m := range hero.MagicList {
-		if m == nil || m.MagIdx != magicIdx {
+		if m == nil || int32(m.MagIdx) != magicIdx {
 			continue
 		}
-		m.Key = key
+		if m.Key == 0 {
+			m.Key = 0x70
+		} else {
+			m.Key = 0
+		}
 		return
 	}
 }
@@ -120,7 +128,7 @@ func handleSendFindItemInfo(sess *network.GateSession, sd *SessionData, body []b
 		return
 	}
 
-	name := strings.TrimSpace(strings.TrimRight(string(body), "\x00 "))
+	name := strings.TrimSpace(decodeClientText(body))
 	attr := item.FindItem(name)
 	if attr == nil {
 		sendMessage(sess, protocol.SM_SENDFINDITEMINFO_FAIL, 0, 0, 0, sd.Player.ID)

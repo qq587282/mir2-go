@@ -1,7 +1,6 @@
 package actor
 
 import (
-	"encoding/binary"
 	"strconv"
 
 	"github.com/mir2go/mir2/pkg/game/item"
@@ -17,6 +16,13 @@ var SendPacketToMap func(mapName string, x, y, viewRange int, data []byte)
 var SendPacketToActor func(player *Player, data []byte)
 
 const defaultViewRange = 12
+
+func encodeCharDesc(desc *protocol.TCharDesc) []byte {
+	if desc == nil {
+		return nil
+	}
+	return []byte(protocol.EncodeBuffer(desc.Pack()))
+}
 
 func (o *BaseObject) viewRange() int {
 	if o.ViewRange > 0 {
@@ -45,15 +51,15 @@ func (m *TMonster) broadcast(ident uint16, param, tag, series uint16, body []byt
 }
 
 func (m *TMonster) BroadcastAppear() {
-	m.broadcast(protocol.SM_TURN, uint16(m.X), uint16(m.Y), uint16(m.Direction), m.GetCharDesc().Pack())
+	m.broadcast(protocol.SM_TURN, uint16(m.X), uint16(m.Y), uint16(m.Direction), encodeCharDesc(m.GetCharDesc()))
 }
 
 func (m *TMonster) BroadcastWalk(x, y int, dir byte) {
-	m.broadcast(protocol.SM_WALK, uint16(x), uint16(y), uint16(dir), m.GetCharDesc().Pack())
+	m.broadcast(protocol.SM_WALK, uint16(x), uint16(y), uint16(dir), encodeCharDesc(m.GetCharDesc()))
 }
 
 func (m *TMonster) BroadcastRun(x, y int, dir byte) {
-	m.broadcast(protocol.SM_RUN, uint16(x), uint16(y), uint16(dir), m.GetCharDesc().Pack())
+	m.broadcast(protocol.SM_RUN, uint16(x), uint16(y), uint16(dir), encodeCharDesc(m.GetCharDesc()))
 }
 
 func (m *TMonster) BroadcastHit(x, y int, dir byte) {
@@ -81,10 +87,10 @@ func (m *TMonster) broadcastStruck(ident uint16, recog int32, damage, hp, mp, ma
 		MaxHP: maxHP,
 	}
 
-	body := make([]byte, 0, 16+1+12)
-	body = append(body, wl.Pack()...)
+	body := make([]byte, 0, 32+1+32)
+	body = append(body, []byte(protocol.EncodeBuffer(wl.Pack()))...)
 	body = append(body, '/')
-	body = append(body, health.Pack()...)
+	body = append(body, []byte(protocol.EncodeBuffer(health.Pack()))...)
 
 	msg := &protocol.TDefaultMessage{
 		Recog:  recog,
@@ -101,7 +107,7 @@ func (m *TMonster) broadcastStruck(ident uint16, recog int32, damage, hp, mp, ma
 }
 
 func (m *TMonster) BroadcastDeath() {
-	m.broadcast(protocol.SM_DEATH, uint16(m.X), uint16(m.Y), uint16(m.Direction), m.GetCharDesc().Pack())
+	m.broadcast(protocol.SM_DEATH, uint16(m.X), uint16(m.Y), uint16(m.Direction), encodeCharDesc(m.GetCharDesc()))
 }
 
 func (m *TMonster) BroadcastSpell(skillID uint16, x, y int) {
@@ -146,11 +152,11 @@ func (h *Hero) broadcast(ident uint16, param, tag, series uint16, body []byte) {
 }
 
 func (h *Hero) BroadcastAppear() {
-	h.broadcast(protocol.SM_TURN, uint16(h.X), uint16(h.Y), uint16(h.Direction), h.GetCharDesc().Pack())
+	h.broadcast(protocol.SM_TURN, uint16(h.X), uint16(h.Y), uint16(h.Direction), encodeCharDesc(h.GetCharDesc()))
 }
 
 func (h *Hero) BroadcastRun(x, y int, dir byte) {
-	h.broadcast(protocol.SM_RUN, uint16(x), uint16(y), uint16(dir), h.GetCharDesc().Pack())
+	h.broadcast(protocol.SM_RUN, uint16(x), uint16(y), uint16(dir), encodeCharDesc(h.GetCharDesc()))
 }
 
 func (h *Hero) BroadcastHit(x, y int, dir byte) {
@@ -172,10 +178,10 @@ func (h *Hero) BroadcastStruck(damage int32) {
 		MaxHP: h.MaxHP,
 	}
 
-	body := make([]byte, 0, 16+1+12)
-	body = append(body, wl.Pack()...)
+	body := make([]byte, 0, 32+1+32)
+	body = append(body, []byte(protocol.EncodeBuffer(wl.Pack()))...)
 	body = append(body, '/')
-	body = append(body, health.Pack()...)
+	body = append(body, []byte(protocol.EncodeBuffer(health.Pack()))...)
 
 	msg := &protocol.TDefaultMessage{
 		Recog:  h.ID,
@@ -210,12 +216,13 @@ func (p *Player) SendGoldChanged() {
 		return
 	}
 
-	body := make([]byte, 4)
-	binary.LittleEndian.PutUint32(body, uint32(p.Gold))
-
-	msg := &protocol.TDefaultMessage{Ident: protocol.SM_GOLDCHANGED}
-	data := append(msg.Pack(), body...)
-	SendPacketToActor(p, data)
+	msg := &protocol.TDefaultMessage{
+		Ident: protocol.SM_GOLDCHANGED,
+		Recog: p.Gold,
+		Param: uint16(uint32(p.GameGold) & 0xFFFF),
+		Tag:   uint16((uint32(p.GameGold) >> 16) & 0xFFFF),
+	}
+	SendPacketToActor(p, msg.Pack())
 }
 
 func (p *Player) BroadcastStruck(damage int32) {
@@ -235,10 +242,10 @@ func (p *Player) BroadcastStruck(damage int32) {
 		MaxHP: p.MaxHP,
 	}
 
-	body := make([]byte, 0, 16+1+12)
-	body = append(body, wl.Pack()...)
+	body := make([]byte, 0, 32+1+32)
+	body = append(body, []byte(protocol.EncodeBuffer(wl.Pack()))...)
 	body = append(body, '/')
-	body = append(body, health.Pack()...)
+	body = append(body, []byte(protocol.EncodeBuffer(health.Pack()))...)
 
 	msg := &protocol.TDefaultMessage{
 		Recog:  p.ID,
@@ -254,32 +261,31 @@ func (p *Player) BroadcastStruck(damage int32) {
 	SendPacketToMap(p.MapName, p.X, p.Y, p.viewRange(), data)
 }
 
+func dropItemNameAndLooks(drop *item.ItemDrop) (string, uint16) {
+	if drop == nil || drop.Item == nil {
+		return "", 0
+	}
+	if attr := item.GetItemByIndex(int(drop.Item.Index)); attr != nil {
+		return attr.Name, attr.Looks
+	}
+	return drop.Item.Name, 0
+}
+
 func BroadcastItemShow(drop *item.ItemDrop) {
 	if SendPacketToMap == nil || drop == nil {
 		return
 	}
 
-	protoItem := TItemToProtocolTUserItem(ToActorItem(drop.Item))
-	if protoItem == nil {
-		return
-	}
-
-	itemData := protoItem.Pack()
-	data := make([]byte, 4+len(itemData))
-	data[0] = byte(drop.X & 0xFF)
-	data[1] = byte((drop.X >> 8) & 0xFF)
-	data[2] = byte(drop.Y & 0xFF)
-	data[3] = byte((drop.Y >> 8) & 0xFF)
-	copy(data[4:], itemData)
-
+	name, looks := dropItemNameAndLooks(drop)
 	msg := &protocol.TDefaultMessage{
-		Ident: protocol.SM_ITEMSHOW,
+		Ident:  protocol.SM_ITEMSHOW,
+		Recog:  drop.MakeIndex,
+		Param:  uint16(drop.X),
+		Tag:    uint16(drop.Y),
+		Series: looks,
 	}
-
-	packet := make([]byte, 0, protocol.SizeDefaultMessage+len(data))
-	packet = append(packet, msg.Pack()...)
-	packet = append(packet, data...)
-	SendPacketToMap(drop.MapName, drop.X, drop.Y, defaultViewRange, packet)
+	data := append(msg.Pack(), []byte(protocol.EncodeBuffer([]byte(name)))...)
+	SendPacketToMap(drop.MapName, drop.X, drop.Y, defaultViewRange, data)
 }
 
 func BroadcastItemHide(drop *item.ItemDrop) {
@@ -289,15 +295,7 @@ func BroadcastItemHide(drop *item.ItemDrop) {
 
 	msg := &protocol.TDefaultMessage{
 		Ident: protocol.SM_ITEMHIDE,
+		Recog: drop.MakeIndex,
 	}
-	data := make([]byte, 4)
-	data[0] = byte(drop.X & 0xFF)
-	data[1] = byte((drop.X >> 8) & 0xFF)
-	data[2] = byte(drop.Y & 0xFF)
-	data[3] = byte((drop.Y >> 8) & 0xFF)
-
-	packet := make([]byte, 0, protocol.SizeDefaultMessage+len(data))
-	packet = append(packet, msg.Pack()...)
-	packet = append(packet, data...)
-	SendPacketToMap(drop.MapName, drop.X, drop.Y, defaultViewRange, packet)
+	SendPacketToMap(drop.MapName, drop.X, drop.Y, defaultViewRange, msg.Pack())
 }

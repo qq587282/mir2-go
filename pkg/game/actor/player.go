@@ -886,9 +886,9 @@ func (p *Player) Die(killer Actor) {
 			Tag:    uint16(p.Y),
 			Series: uint16(p.Direction),
 		}
-		data := make([]byte, 0, protocol.SizeDefaultMessage+20)
+		data := make([]byte, 0, protocol.SizeDefaultMessage+32)
 		data = append(data, msg.Pack()...)
-		data = append(data, p.GetCharDesc().Pack()...)
+		data = append(data, encodeCharDesc(p.GetCharDesc())...)
 		SendPacketToMap(p.MapName, p.X, p.Y, p.viewRange(), data)
 	}
 

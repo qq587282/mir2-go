@@ -1276,6 +1276,20 @@ mklink /J D:\code\mir2-go\maps "G:\...\Mir200\Map"
 - `CM_MERCHANTQUERYSELLPRICE`：`Param|Tag<<16` 定位物品 + 解码 body 名称，`SM_SENDBUYPRICE` 的 `Recog` 返回价格
 - `decodeClientText`：按 6bit 特征判断并解码 `EncodeString` 文本，兼容明文测试数据
 
+## 客户端协议全面对齐 (2026-12-31)
+
+对照 `HeroMirClient` 实际收发格式修正 RunGate 与 M2Server 的 body 编解码，并按客户端字段位置对齐消息头：
+
+- RunGate 改为只编解码 16 字符消息头，body 原样透传：客户端→服务端由 M2Server 按需 `DecodeBuffer`；服务端→客户端只编码头，body 由 M2Server 预先编码一次
+- 客户端文本 body 统一严格 `DecodeBuffer` 解码（此前按 6bit 特征猜解决会误伤纯 ASCII 名称）
+- 入站字段修正：`CM_CLICKNPC`(Recog=NPC/Series=大框关闭)、`CM_QUERYUSERNAME`、`CM_DEAL*`/`CM_DUEL*`、`CM_DROPGOLD`、`CM_MAGICKEYCHANGE`、`CM_HEROMAGICKEYCHANGE`、`CM_HEROTARGET`/`CM_HEROGROUPATTACK`、`CM_OPENITEMBOX`、`CM_REPAIRFIRDRAGON`、`CM_SENDSELLOFF*`/`CM_SENDCHANGEITEM`、`CM_STARTSTORE`/`CM_QUERYSTORE`/`CM_BUYSTOREITEM`、`CM_BUYSHOPITEM` 等
+- 交易/决斗目标解析支持客户端空 body：按角色朝向取面前玩家（`resolvePosePlayer`）
+- 新增 `CM_SENDCHANGEITEM` 处理器并补齐 `SM_SENDCHANGEITEM*`/`SM_SENDUPGRADEITEM*`/`SM_MAKEDRUG_*` 常量
+- 组/行会/行会结盟/创建组队等文本体改为解码后使用，组队创建要求目标玩家存在
+- 出站修正：`SM_QUERYCHR`、`SM_ABILITY`(Recog=金币/Param=职业/Tag=Series=元宝，body=EncodeBuffer(TAbility))、`SM_SUBABILITY`(仅头字段)、`SM_HEALTHSPELLCHANGED`、`SM_GOLDCHANGED`、`SM_WEIGHTCHANGED`、`SM_DURACHANGE`、`SM_SENDUSEITEMS`、`SM_BAGITEMS`/`SM_HEROBAGITEMS`/`SM_SENDMYMAGIC` 的 `/` 分隔编码项、`SM_ITEMSHOW`/`SM_ITEMHIDE`（Recog=掉落ID/Series=Looks/body=名称）、`SM_ADDITEM`/`SM_DELITEM`（单个编码 `TClientItem`）、`SM_HEROABILITY`、`SM_HEROLOGON`（EncodeBuffer(TMessageBodyWL)）、移动/受击/死亡 CharDesc body 编码、`SM_GROUPMESSAGE`/`SM_GUILDMESSAGE`/`SM_DUELMENU`、`SM_BUYITEM_SUCCESS`（Recog=金币、Param/Tag=商品索引）、`SM_USERSELLITEM_OK`（Recog=金币）、`SM_SENDSELLOFFGOODSLIST` 头字段与双层编码等
+- `ItemManager.AddItem` 同步掉落物与 `TUserItem.MakeIndex`，修复拾取与显示不一致
+- 交易金币响应字段与客户端 `Recog`/`Param`/`Tag` 语义对齐
+
 ## 许可证
 
 MIT License - 详见 [LICENSE](LICENSE) 文件

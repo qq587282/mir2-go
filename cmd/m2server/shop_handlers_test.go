@@ -64,7 +64,7 @@ func TestHandleOpenShop(t *testing.T) {
 	seller, _, sdA, sdB := setupShopTest(t)
 	openTestShop(t, seller)
 
-	handleOpenShop(sdB.Session, sdB, uint16(seller.ID))
+	handleOpenShop(sdB.Session, sdB, seller.ID, 0, 0, 0)
 
 	pkts := receivePackets(sdB.Session.SendChan)
 	if len(pkts) != 1 {
@@ -81,7 +81,7 @@ func TestHandleOpenShop(t *testing.T) {
 func TestHandleOpenShopNotOpen(t *testing.T) {
 	seller, _, _, sdB := setupShopTest(t)
 
-	handleOpenShop(sdB.Session, sdB, uint16(seller.ID))
+	handleOpenShop(sdB.Session, sdB, seller.ID, 0, 0, 0)
 
 	pkts := receivePackets(sdB.Session.SendChan)
 	if len(pkts) != 1 {
@@ -97,7 +97,7 @@ func TestHandleBuyShopItem(t *testing.T) {
 	seller, buyer, _, sdB := setupShopTest(t)
 	openTestShop(t, seller)
 
-	handleBuyShopItem(sdB.Session, sdB, uint16(seller.ID), []byte("金创药(小)/8801"))
+	handleBuyShopItem(sdB.Session, sdB, seller.ID, 0, encodeTextBody("金创药(小)/8801"))
 
 	if buyer.Gold != 4940 {
 		t.Fatalf("expected 4940 gold, got %d", buyer.Gold)
@@ -118,7 +118,7 @@ func TestHandleBuyShopItemNotEnoughGold(t *testing.T) {
 	openTestShop(t, seller)
 	buyer.Gold = 10
 
-	handleBuyShopItem(sdB.Session, sdB, uint16(seller.ID), []byte("金创药(小)/8801"))
+	handleBuyShopItem(sdB.Session, sdB, seller.ID, 0, encodeTextBody("金创药(小)/8801"))
 
 	if !seller.IsStoreOpen() {
 		t.Fatal("store should stay open")
@@ -132,7 +132,7 @@ func TestHandleBuyShopItemWrongName(t *testing.T) {
 	seller, buyer, _, sdB := setupShopTest(t)
 	openTestShop(t, seller)
 
-	handleBuyShopItem(sdB.Session, sdB, uint16(seller.ID), []byte("错误名称/8801"))
+	handleBuyShopItem(sdB.Session, sdB, seller.ID, 0, encodeTextBody("错误名称/8801"))
 
 	if len(buyer.BagItems) != 0 {
 		t.Fatal("buyer should not get item with wrong name")

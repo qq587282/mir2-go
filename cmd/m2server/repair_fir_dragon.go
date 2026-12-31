@@ -13,7 +13,7 @@ import (
 const firDragonItemName = "火龙鳞"
 
 // handleRepairFirDragon 处理 CM_REPAIRFIRDRAGON：英雄使用火龙鳞修理装备。
-func handleRepairFirDragon(sess *network.GateSession, sd *SessionData, param, tag, series uint16, body []byte) {
+func handleRepairFirDragon(sess *network.GateSession, sd *SessionData, makeIndex int32, param uint16, body []byte) {
 	if sd == nil || sd.Player == nil || sd.Player.MyHero == nil {
 		return
 	}
@@ -25,9 +25,8 @@ func handleRepairFirDragon(sess *network.GateSession, sd *SessionData, param, ta
 		return
 	}
 
-	bagType := byte(tag)
-	makeIndex := int32(param)
-	name := strings.TrimSpace(strings.TrimRight(string(body), "\x00 "))
+	bagType := byte(param)
+	name := strings.TrimSpace(decodeClientText(body))
 
 	var bag actor.TBagItems
 	switch bagType {

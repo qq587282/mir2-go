@@ -63,7 +63,7 @@ func drainSession(t *testing.T, sd *SessionData) [][]byte {
 func TestDuelDialogFlow(t *testing.T) {
 	_, a, b, sdA, _ := setupDuelTest(t)
 
-	handleDuelTry(sdA.Session, sdA, []byte("duelist_b"))
+	handleDuelTry(sdA.Session, sdA, encodeTextBody("duelist_b"))
 
 	if !a.Dueling || !b.Dueling {
 		t.Fatalf("expected both players in duel dialog")
@@ -80,7 +80,7 @@ func TestDuelDialogFlow(t *testing.T) {
 		t.Fatal("expected SM_DUELMENU for challenger")
 	}
 
-	handleDuelTry(sdA.Session, sdA, []byte("nobody"))
+	handleDuelTry(sdA.Session, sdA, encodeTextBody("nobody"))
 	for _, pkt := range drainSession(t, sdA) {
 		msg := decodeDefault(pkt)
 		if msg != nil && msg.Ident != protocol.SM_DUELTRY_FAIL {
@@ -99,11 +99,11 @@ func TestDuelAddItemAndGold(t *testing.T) {
 	ui.MakeIndex = 777
 	a.BagItems = append(a.BagItems, actor.ToActorItem(ui))
 
-	handleDuelTry(sdA.Session, sdA, []byte("duelist_b"))
+	handleDuelTry(sdA.Session, sdA, encodeTextBody("duelist_b"))
 	drainSession(t, sdA)
 	drainSession(t, sdB)
 
-	handleDuelAddItem(sdA.Session, sdA, 777, []byte("炼狱"))
+	handleDuelAddItem(sdA.Session, sdA, 777, encodeTextBody("炼狱"))
 
 	if len(a.BagItems) != 0 || len(a.DuelItemList) != 1 {
 		t.Fatalf("unexpected bag/duel items: %d/%d", len(a.BagItems), len(a.DuelItemList))
@@ -131,7 +131,7 @@ func TestDuelAddItemAndGold(t *testing.T) {
 		t.Fatalf("unexpected gold: duel=%d gold=%d", a.DuelGold, a.Gold)
 	}
 
-	handleDuelDelItem(sdA.Session, sdA, 777, []byte("炼狱"))
+	handleDuelDelItem(sdA.Session, sdA, 777, encodeTextBody("炼狱"))
 	if len(a.DuelItemList) != 0 || len(a.BagItems) != 1 {
 		t.Fatalf("item should be returned: duel=%d bag=%d", len(a.DuelItemList), len(a.BagItems))
 	}
@@ -144,8 +144,8 @@ func TestDuelEndAndSettle(t *testing.T) {
 	ui.MakeIndex = 888
 	a.BagItems = append(a.BagItems, actor.ToActorItem(ui))
 
-	handleDuelTry(sdA.Session, sdA, []byte("duelist_b"))
-	handleDuelAddItem(sdA.Session, sdA, 888, []byte("炼狱"))
+	handleDuelTry(sdA.Session, sdA, encodeTextBody("duelist_b"))
+	handleDuelAddItem(sdA.Session, sdA, 888, encodeTextBody("炼狱"))
 	handleDuelChgGold(sdA.Session, sdA, 300)
 
 	a.DuelLastTick = time.Now().Add(-duelOKInterval * 2)
@@ -197,8 +197,8 @@ func TestDuelCancelReturnsItems(t *testing.T) {
 	ui.MakeIndex = 999
 	a.BagItems = append(a.BagItems, actor.ToActorItem(ui))
 
-	handleDuelTry(sdA.Session, sdA, []byte("duelist_b"))
-	handleDuelAddItem(sdA.Session, sdA, 999, []byte("炼狱"))
+	handleDuelTry(sdA.Session, sdA, encodeTextBody("duelist_b"))
+	handleDuelAddItem(sdA.Session, sdA, 999, encodeTextBody("炼狱"))
 	handleDuelChgGold(sdA.Session, sdA, 200)
 
 	handleDuelCancel(sdA.Session, sdA)
@@ -226,7 +226,7 @@ func TestDuelTryRejectsBusyPlayer(t *testing.T) {
 	_, a, b, sdA, _ := setupDuelTest(t)
 
 	b.Dueling = true
-	handleDuelTry(sdA.Session, sdA, []byte("duelist_b"))
+	handleDuelTry(sdA.Session, sdA, encodeTextBody("duelist_b"))
 
 	if a.Dueling {
 		t.Fatal("duel should not start with a busy target")

@@ -18,7 +18,7 @@ func TestHandleSendFindItemInfo(t *testing.T) {
 	sess, ch := newTestSession()
 	player := actor.NewPlayer(9971, "finder")
 
-	handleSendFindItemInfo(sess, &SessionData{Player: player}, []byte("炼狱"))
+	handleSendFindItemInfo(sess, &SessionData{Player: player}, encodeTextBody("炼狱"))
 
 	pkts := receivePackets(ch)
 	if len(pkts) != 1 {
@@ -41,7 +41,7 @@ func TestHandleSendFindItemInfoMissing(t *testing.T) {
 	sess, ch := newTestSession()
 	player := actor.NewPlayer(9972, "finder")
 
-	handleSendFindItemInfo(sess, &SessionData{Player: player}, []byte("不存在的物品"))
+	handleSendFindItemInfo(sess, &SessionData{Player: player}, encodeTextBody("不存在的物品"))
 
 	pkts := receivePackets(ch)
 	if len(pkts) != 1 {
@@ -187,7 +187,7 @@ func TestHandleHeroGroupAttack(t *testing.T) {
 		actor.GetMonsterManager().DelMonster(target.ID)
 	})
 
-	handleHeroGroupAttack(sess, &SessionData{Player: player}, uint16(target.ID))
+	handleHeroGroupAttack(sess, &SessionData{Player: player}, target.ID, 0, 0)
 
 	if hero.TargetID != target.ID {
 		t.Fatalf("hero target should be set, got %d", hero.TargetID)
@@ -205,9 +205,9 @@ func TestHandleHeroMagicKeyChange(t *testing.T) {
 	hero.MagicList = append(hero.MagicList, &protocol.THumMagic{MagIdx: 1, Level: 1})
 	player.MyHero = hero
 
-	handleHeroMagicKeyChange(sess, &SessionData{Player: player}, 1, 7)
+	handleHeroMagicKeyChange(sess, &SessionData{Player: player}, 1)
 
-	if hero.MagicList[0].Key != 7 {
+	if hero.MagicList[0].Key != 0x70 {
 		t.Fatalf("magic key should be updated, got %d", hero.MagicList[0].Key)
 	}
 }
@@ -222,7 +222,7 @@ func TestHandleHeroMagicKeyChangeMissing(t *testing.T) {
 	hero := actor.NewHero(player, "hero", actor.JobWarr, actor.GenderMan)
 	player.MyHero = hero
 
-	handleHeroMagicKeyChange(sess, &SessionData{Player: player}, 99, 1)
+	handleHeroMagicKeyChange(sess, &SessionData{Player: player}, 99)
 
 	if len(hero.MagicList) != 0 {
 		t.Fatal("unknown magic should not be added")

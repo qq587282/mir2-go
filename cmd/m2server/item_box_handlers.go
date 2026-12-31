@@ -13,7 +13,7 @@ import (
 )
 
 // handleOpenItemBox 处理 CM_OPENITEMBOX：打开背包中的宝箱。
-func handleOpenItemBox(sess *network.GateSession, sd *SessionData, param uint16, body []byte) {
+func handleOpenItemBox(sess *network.GateSession, sd *SessionData, makeIndex int32, body []byte) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
@@ -24,8 +24,7 @@ func handleOpenItemBox(sess *network.GateSession, sd *SessionData, param uint16,
 		return
 	}
 
-	makeIndex := int32(param)
-	name := strings.TrimSpace(strings.TrimRight(string(body), "\x00 "))
+	name := strings.TrimSpace(decodeClientText(body))
 
 	idx := -1
 	for i, it := range player.BagItems {
@@ -106,15 +105,15 @@ func handleGetSelBoxItemNum(sess *network.GateSession, sd *SessionData) {
 	player := sd.Player
 	index := player.BoxAvailableIndex()
 	if index < 0 {
-		sendMessage(sess, protocol.SM_GETSELBOXITEMNUM, 10, 0, 0, player.ID)
+		sendMessage(sess, protocol.SM_GETSELBOXITEMNUM, 0, 0, 0, 10)
 		return
 	}
 
-	sendMessage(sess, protocol.SM_GETSELBOXITEMNUM, uint16(index), 0, 0, player.ID)
+	sendMessage(sess, protocol.SM_GETSELBOXITEMNUM, 0, 0, 0, int32(index))
 }
 
 // handleGetSelBoxItem 处理 CM_GETSELBOXITEM：领取指定格子。
-func handleGetSelBoxItem(sess *network.GateSession, sd *SessionData, param uint16) {
+func handleGetSelBoxItem(sess *network.GateSession, sd *SessionData, index int32) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
@@ -129,7 +128,7 @@ func handleGetSelBoxItem(sess *network.GateSession, sd *SessionData, param uint1
 		return
 	}
 
-	it := player.TakeBoxItem(int(param))
+	it := player.TakeBoxItem(int(index))
 	if it == nil {
 		return
 	}

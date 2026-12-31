@@ -25,7 +25,7 @@ func TestHandleClickEventIconRunsQFunction(t *testing.T) {
 	Sessions = map[int32]*SessionData{sess.SessionID: sd}
 	t.Cleanup(func() { Sessions = prevSessions })
 
-	handleMessage(sess, protocol.CM_CLICKEVENTICON, 0, 0, 0, 0, []byte("@MyEvent"))
+	handleMessage(sess, protocol.CM_CLICKEVENTICON, 0, 0, 0, 0, encodeTextBody("@MyEvent"))
 
 	if player.Name == "" {
 		t.Fatal("player should exist")

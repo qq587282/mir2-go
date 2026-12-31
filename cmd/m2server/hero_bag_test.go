@@ -7,6 +7,7 @@ import (
 
 	"github.com/mir2go/mir2/pkg/game/actor"
 	"github.com/mir2go/mir2/pkg/game/item"
+	gamemap "github.com/mir2go/mir2/pkg/game/map"
 	"github.com/mir2go/mir2/pkg/protocol"
 )
 
@@ -113,7 +114,7 @@ func TestHeroBagTransfer(t *testing.T) {
 	ui.MakeIndex = 5
 	player.BagItems = append(player.BagItems, actor.ToActorItem(ui))
 
-	handleMasterBagToHeroBag(sd.Session, sd, 5)
+	handleMasterBagToHeroBag(sd.Session, sd, 5, 0, nil)
 
 	if len(player.BagItems) != 0 {
 		t.Fatalf("master bag should be empty, got %d", len(player.BagItems))
@@ -122,7 +123,7 @@ func TestHeroBagTransfer(t *testing.T) {
 		t.Fatalf("hero bag should have 1 item, got %d", hero.HeroBagItemCount())
 	}
 
-	handleHeroBagToMasterBag(sd.Session, sd, 5)
+	handleHeroBagToMasterBag(sd.Session, sd, 5, 0, nil)
 
 	if len(player.BagItems) != 1 {
 		t.Fatalf("master bag should have item back, got %d", len(player.BagItems))
@@ -139,7 +140,7 @@ func TestHeroTakeOnFromMaster(t *testing.T) {
 	ui.MakeIndex = 6
 	player.BagItems = append(player.BagItems, actor.ToActorItem(ui))
 
-	handleHeroTakeOnFromMaster(sd.Session, sd, 6)
+	handleHeroTakeOnFromMaster(sd.Session, sd, 6, 0, nil)
 
 	if hero.UseItems[protocol.U_WEAPON].MakeIndex != 6 {
 		t.Fatalf("hero should equip the weapon: %+v", hero.UseItems[protocol.U_WEAPON])
@@ -148,13 +149,74 @@ func TestHeroTakeOnFromMaster(t *testing.T) {
 		t.Fatal("master bag should be empty")
 	}
 
-	handleHeroTakeOffToMaster(sd.Session, sd, protocol.U_WEAPON)
+	handleHeroTakeOffToMaster(sd.Session, sd, 6, protocol.U_WEAPON, nil)
 
 	if len(player.BagItems) != 1 {
 		t.Fatal("weapon should return to master bag")
 	}
 	if hero.UseItems[protocol.U_WEAPON].MakeIndex != 0 {
 		t.Fatal("hero weapon slot should be empty")
+	}
+}
+
+func TestHeroClientActionsByMakeIndex(t *testing.T) {
+	_, hero, sd := setupHeroBagTest(t)
+
+	hero.HP = 50
+	addHeroBagItem(t, hero, 444, 40) // 金创药(小)，先占下标 0
+	addHeroBagItem(t, hero, 555, 0)  // 木剑，下标 1
+
+	handleHeroEat(sd.Session, sd, 444, 0, nil)
+	if hero.HP <= 50 {
+		t.Fatalf("hero should be healed by makeIndex, hp=%d", hero.HP)
+	}
+	if hero.HeroBagItemCount() != 1 {
+		t.Fatalf("only potion should be consumed, got %d", hero.HeroBagItemCount())
+	}
+
+	handleHeroTakeOn(sd.Session, sd, 555, protocol.U_WEAPON)
+	if hero.UseItems[protocol.U_WEAPON].MakeIndex != 555 {
+		t.Fatalf("hero should equip weapon by makeIndex: %+v", hero.UseItems[protocol.U_WEAPON])
+	}
+	if hero.HeroBagItemCount() != 0 {
+		t.Fatalf("hero bag should be empty, got %d", hero.HeroBagItemCount())
+	}
+
+	handleHeroTakeOff(sd.Session, sd, 555, protocol.U_WEAPON)
+	if hero.UseItems[protocol.U_WEAPON].MakeIndex != 0 {
+		t.Fatal("hero weapon should be unequipped")
+	}
+	if hero.HeroBagItemCount() != 1 || hero.Bag[0].MakeIndex != 555 {
+		t.Fatalf("weapon should return to hero bag: %+v", hero.Bag)
+	}
+}
+
+func TestHeroDropByMakeIndex(t *testing.T) {
+	player, hero, sd := setupHeroBagTest(t)
+	player.MapName = "0"
+	player.X, player.Y = 10, 10
+
+	addHeroBagItem(t, hero, 777, 40)
+	addHeroBagItem(t, hero, 888, 40)
+
+	prevMap := MapMgr
+	MapMgr = gamemap.NewMapManager()
+	t.Cleanup(func() { MapMgr = prevMap })
+	if _, err := MapMgr.LoadMap("0", ""); err != nil {
+		t.Fatalf("load map: %v", err)
+	}
+
+	handleHeroDropItem(sd.Session, sd, 777, 0, nil)
+	t.Cleanup(func() {
+		for id, drop := range item.DefaultItemManager.Items {
+			if drop != nil && drop.MapName == "0" {
+				item.DefaultItemManager.DelItem(id)
+			}
+		}
+	})
+
+	if hero.HeroBagItemCount() != 1 || hero.Bag[0].MakeIndex != 888 {
+		t.Fatalf("only makeIndex 777 should be dropped, bag=%+v", hero.Bag)
 	}
 }
 

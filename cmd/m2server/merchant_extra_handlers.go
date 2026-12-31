@@ -73,7 +73,7 @@ func handleUserGetDetailItem(sess *network.GateSession, sd *SessionData, param u
 		return
 	}
 
-	name := decodeClientText(body)
+	name := strings.TrimSpace(decodeClientText(body))
 	attr := item.FindItem(name)
 	if attr == nil {
 		msg := &protocol.TDefaultMessage{Ident: protocol.SM_SENDDETAILGOODSLIST}
@@ -81,15 +81,20 @@ func handleUserGetDetailItem(sess *network.GateSession, sd *SessionData, param u
 		return
 	}
 
+	var npcID int32
+	if sd.NPC != nil {
+		npcID = sd.NPC.ID
+	}
+
 	std := item.MakeStdItem(attr, nil)
-	clientItem := protocol.NewClientItem(std, 0, attr.DuraMax, attr.DuraMax)
-	encoded := protocol.EncodeBuffer(clientItem.Pack())
+	clientItem := protocol.NewClientItem(std, 1, attr.DuraMax, uint16(attr.Price))
+	encoded := protocol.EncodeBuffer(clientItem.Pack()) + "/"
 
 	msg := &protocol.TDefaultMessage{
-		Ident:  protocol.SM_SENDDETAILGOODSLIST,
-		Param:  0,
-		Tag:    param,
-		Series: 1,
+		Ident: protocol.SM_SENDDETAILGOODSLIST,
+		Recog: npcID,
+		Param: 1,
+		Tag:   param,
 	}
 	data := append(msg.Pack(), []byte(encoded)...)
 	sess.Send(network.EncodePacket(data))
@@ -180,34 +185,41 @@ func handleUserMakeDrugItem(sess *network.GateSession, sd *SessionData, body []b
 	}
 
 	player := sd.Player
-	name := decodeClientText(body)
+	name := strings.TrimSpace(decodeClientText(body))
 	if name == "" {
 		return
 	}
 
 	recipe, ok := drugRecipes[name]
 	if !ok {
+		sendMessage(sess, protocol.SM_MAKEDRUG_FAIL, 0, 0, 0, 1)
 		return
 	}
 
 	if !consumeMaterials(player, recipe) {
+		sendMessage(sess, protocol.SM_MAKEDRUG_FAIL, 0, 0, 0, 4)
 		return
 	}
 
 	attr := item.FindItem(name)
 	if attr == nil {
+		sendMessage(sess, protocol.SM_MAKEDRUG_FAIL, 0, 0, 0, 1)
 		return
 	}
 
 	userItem := item.NewUserItem(attr.Index)
 	if userItem == nil {
+		sendMessage(sess, protocol.SM_MAKEDRUG_FAIL, 0, 0, 0, 1)
 		return
 	}
 	userItem.MakeIndex = item.DefaultItemManager.GetNextIndex()
-	player.AddItem(actor.ToActorItem(userItem))
+	if !player.AddItem(actor.ToActorItem(userItem)) {
+		sendMessage(sess, protocol.SM_MAKEDRUG_FAIL, 0, 0, 0, 2)
+		return
+	}
 
-	sendItemUpdate(sess, actor.ToActorItem(userItem))
-	player.SendMessage("合成成功")
+	sendBagItems(sess, player)
+	sendMessage(sess, protocol.SM_MAKEDRUG_SUCCESS, 0, 0, 0, player.Gold)
 }
 
 // drugRecipes 定义合成配方（成品 → 材料列表）。

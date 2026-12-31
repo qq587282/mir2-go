@@ -95,7 +95,7 @@ func TestClickNpcRunsScript(t *testing.T) {
 	m.AddPlayer(player)
 
 	sess, ch := newTestSession()
-	handleClickNPC(sess, &SessionData{Player: player, Session: sess}, uint16(target.ID))
+	handleClickNPC(sess, &SessionData{Player: player, Session: sess}, target.ID, false)
 
 	if len(receivePackets(ch)) == 0 {
 		t.Fatal("expected npc script response")

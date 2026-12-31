@@ -376,7 +376,7 @@ func readBook(sess *network.GateSession, player *actor.Player, attr *item.ItemAt
 		Def:      toProtocolMagic(magic),
 	}
 	msg := &protocol.TDefaultMessage{Ident: protocol.SM_ADDMAGIC, Series: 1}
-	data := append(msg.Pack(), clientMagic.Pack()...)
+	data := append(msg.Pack(), []byte(protocol.EncodeBuffer(clientMagic.Pack()))...)
 	sess.Send(network.EncodePacket(data))
 
 	player.RecalculateAbility()
@@ -395,8 +395,23 @@ func repairAllItem(player *actor.Player) {
 			continue
 		}
 		it.Dura = it.DuraMax
-		broadcastMessage(player, protocol.RM_DURACHANGE, uint16(i), it.Dura, it.DuraMax, 0)
+		notifyDuraChange(player, i, it.Dura, it.DuraMax)
 	}
+}
+
+func notifyDuraChange(player *actor.Player, slot int, dura, duraMax uint16) {
+	sess := findSession(player)
+	if sess == nil {
+		return
+	}
+	msg := &protocol.TDefaultMessage{
+		Ident:  protocol.SM_DURACHANGE,
+		Param:  uint16(slot),
+		Recog:  int32(dura),
+		Tag:    duraMax,
+		Series: 0,
+	}
+	sess.Send(network.EncodePacket(msg.Pack()))
 }
 
 // weaponMakeLuck 对应 TPlayObject.WeaptonMakeLuck（祝福油）。
@@ -458,7 +473,7 @@ func repairWeapon(sess *network.GateSession, player *actor.Player) bool {
 	weapon.DuraMax -= (weapon.DuraMax - weapon.Dura) / repairDecDura
 	if dura := minInt(repairMaxDura, int(weapon.DuraMax-weapon.Dura)); dura > 0 {
 		weapon.Dura += uint16(dura)
-		broadcastMessage(player, protocol.RM_DURACHANGE, protocol.U_WEAPON, weapon.Dura, weapon.DuraMax, 0)
+		notifyDuraChange(player, protocol.U_WEAPON, weapon.Dura, weapon.DuraMax)
 		sendSystemMessage(sess, "武器修理成功!")
 		return true
 	}
@@ -473,7 +488,7 @@ func superRepairWeapon(sess *network.GateSession, player *actor.Player) bool {
 	}
 
 	weapon.Dura = weapon.DuraMax
-	broadcastMessage(player, protocol.RM_DURACHANGE, protocol.U_WEAPON, weapon.Dura, weapon.DuraMax, 0)
+	notifyDuraChange(player, protocol.U_WEAPON, weapon.Dura, weapon.DuraMax)
 	sendSystemMessage(sess, "武器修理成功!")
 	return true
 }

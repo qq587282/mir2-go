@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 
 	"go.uber.org/zap"
@@ -64,7 +65,7 @@ func TestHandleUserGetDetailItem(t *testing.T) {
 	sess, ch := newTestSession()
 	player := actor.NewPlayer(9803, "buyer")
 
-	handleUserGetDetailItem(sess, &SessionData{Player: player}, 1, []byte("炼狱"))
+	handleUserGetDetailItem(sess, &SessionData{Player: player}, 1, encodeTextBody("炼狱"))
 
 	pkts := receivePackets(ch)
 	if len(pkts) != 1 {
@@ -75,11 +76,12 @@ func TestHandleUserGetDetailItem(t *testing.T) {
 	if msg == nil || msg.Ident != protocol.SM_SENDDETAILGOODSLIST {
 		t.Fatalf("unexpected message: %+v", msg)
 	}
-	if msg.Series != 1 {
-		t.Fatalf("expected 1 item, got %d", msg.Series)
+	if msg.Param != 1 {
+		t.Fatalf("expected 1 item, got %d", msg.Param)
 	}
-	if len(pkts[0]) <= 6+protocol.SizeDefaultMessage {
-		t.Fatal("detail list should include encoded item")
+	body := string(pkts[0][6+protocol.SizeDefaultMessage:])
+	if !strings.HasSuffix(body, "/") {
+		t.Fatal("detail list should include slash-terminated encoded item")
 	}
 }
 
@@ -114,7 +116,7 @@ func TestHandleUserMakeDrugItem(t *testing.T) {
 		player.BagItems = append(player.BagItems, actor.ToActorItem(ui))
 	}
 
-	handleUserMakeDrugItem(sess, &SessionData{Player: player}, []byte("强效金创药"))
+	handleUserMakeDrugItem(sess, &SessionData{Player: player}, encodeTextBody("强效金创药"))
 
 	found := false
 	for _, it := range player.BagItems {
@@ -135,7 +137,7 @@ func TestHandleUserMakeDrugItemMissingMaterials(t *testing.T) {
 	sess, _ := newTestSession()
 	player := actor.NewPlayer(9806, "poor")
 
-	handleUserMakeDrugItem(sess, &SessionData{Player: player}, []byte("强效金创药"))
+	handleUserMakeDrugItem(sess, &SessionData{Player: player}, encodeTextBody("强效金创药"))
 
 	if len(player.BagItems) != 0 {
 		t.Fatal("nothing should be crafted without materials")

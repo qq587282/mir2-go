@@ -11,13 +11,13 @@ import (
 )
 
 // handleOpenShop 处理 CM_OPENSHOP：查看指定玩家摊位的商品列表。
-func handleOpenShop(sess *network.GateSession, sd *SessionData, param uint16) {
+func handleOpenShop(sess *network.GateSession, sd *SessionData, recog int32, param, tag, series uint16) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
 
 	player := sd.Player
-	target := getPlayerByID(int32(param))
+	target := getPlayerByID(recog)
 	if target == nil || target == player {
 		return
 	}
@@ -38,13 +38,13 @@ func handleOpenShop(sess *network.GateSession, sd *SessionData, param uint16) {
 }
 
 // handleBuyShopItem 处理 CM_BUYSHOPITEM：购买他人摊位上的商品。
-func handleBuyShopItem(sess *network.GateSession, sd *SessionData, param uint16, body []byte) {
+func handleBuyShopItem(sess *network.GateSession, sd *SessionData, recog int32, sellType uint16, body []byte) {
 	if sd == nil || sd.Player == nil {
 		return
 	}
 
 	player := sd.Player
-	seller := getPlayerByID(int32(param))
+	seller := getPlayerByID(recog)
 	if seller == nil || seller == player {
 		sendMessage(sess, protocol.SM_BUYSHOPITEM_FAIL, 0, 0, 0, 0)
 		return
@@ -55,7 +55,7 @@ func handleBuyShopItem(sess *network.GateSession, sd *SessionData, param uint16,
 		return
 	}
 
-	text := strings.TrimSpace(strings.TrimRight(string(body), "\x00 "))
+	text := strings.TrimSpace(decodeClientText(body))
 	parts := strings.SplitN(text, "/", 2)
 	if len(parts) != 2 {
 		sendMessage(sess, protocol.SM_BUYSHOPITEM_FAIL, 0, 0, 0, 0)

@@ -235,8 +235,12 @@ func forwardM2ToClient(sess *network.GateSession, conn net.Conn) {
 				}
 
 				clientData := partialData[6:totalLen]
-				encoded := encode6Bit(clientData)
-				packet := fmt.Sprintf("#1%s!", encoded)
+				if len(clientData) < protocol.SizeDefaultMessage {
+					partialData = partialData[totalLen:]
+					continue
+				}
+				encodedHeader := encode6Bit(clientData[:protocol.SizeDefaultMessage])
+				packet := "#1" + encodedHeader + string(clientData[protocol.SizeDefaultMessage:]) + "!"
 				fmt.Printf("!!! Session %d: forwarding to client: %s !!!\n", sess.SessionID, packet)
 				sess.Send([]byte(packet))
 
@@ -288,15 +292,23 @@ func onRunMessage(sess *network.GateSession, data []byte) {
 		}
 
 		encoded := dataStr[2:idx]
-		decoded := decode6Bit(encoded)
+		if len(encoded) < protocol.DEFBLOCKSIZE {
+			fmt.Printf("!!! Session %d: message too short (need at least %d encoded chars) !!!\n", sess.SessionID, protocol.DEFBLOCKSIZE)
+			return
+		}
+
+		headerBytes := decode6Bit(encoded[:protocol.DEFBLOCKSIZE])
+		if len(headerBytes) < protocol.SizeDefaultMessage {
+			fmt.Printf("!!! Session %d: header decode failed (len=%d) !!!\n", sess.SessionID, len(headerBytes))
+			return
+		}
+
+		decoded := make([]byte, 0, protocol.SizeDefaultMessage+len(encoded)-protocol.DEFBLOCKSIZE)
+		decoded = append(decoded, headerBytes[:protocol.SizeDefaultMessage]...)
+		decoded = append(decoded, []byte(encoded[protocol.DEFBLOCKSIZE:])...)
 
 		fmt.Printf("!!! Client message: session=%d, encoded_len=%d, decoded_len=%d, decoded=%x !!!\n",
 			sess.SessionID, len(encoded), len(decoded), decoded)
-
-		if len(decoded) < protocol.SizeDefaultMessage {
-			fmt.Printf("!!! Session %d: decoded data too short (need at least %d bytes for TDefaultMessage) !!!\n", sess.SessionID, protocol.SizeDefaultMessage)
-			return
-		}
 
 		ident := binary.LittleEndian.Uint16(decoded[4:6])
 		fmt.Printf("!!! Session %d: ident=%d !!!\n", sess.SessionID, ident)

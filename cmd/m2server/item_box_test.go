@@ -124,7 +124,7 @@ func TestHandleOpenItemBox(t *testing.T) {
 	player := actor.NewPlayer(9904, "boxer")
 	addTestBox(t, player, 500, 12)
 
-	handleOpenItemBox(sess, &SessionData{Player: player}, 500, []byte("测试宝箱"))
+	handleOpenItemBox(sess, &SessionData{Player: player}, 500, encodeTextBody("测试宝箱"))
 
 	pkts := receivePackets(ch)
 	if len(pkts) == 0 {
@@ -152,7 +152,7 @@ func TestHandleOpenItemBoxNotBox(t *testing.T) {
 	ui.MakeIndex = 501
 	player.BagItems = append(player.BagItems, actor.ToActorItem(ui))
 
-	handleOpenItemBox(sess, &SessionData{Player: player}, 501, []byte("木剑"))
+	handleOpenItemBox(sess, &SessionData{Player: player}, 501, encodeTextBody("木剑"))
 
 	pkts := receivePackets(ch)
 	if len(pkts) == 0 {
@@ -183,8 +183,8 @@ func TestHandleGetSelBoxItemNum(t *testing.T) {
 	if msg == nil || msg.Ident != protocol.SM_GETSELBOXITEMNUM {
 		t.Fatalf("unexpected message: %+v", msg)
 	}
-	if msg.Param >= item.BoxSlotCount {
-		t.Fatalf("unexpected index: %d", msg.Param)
+	if msg.Recog >= int32(item.BoxSlotCount) {
+		t.Fatalf("unexpected index: %d", msg.Recog)
 	}
 }
 
@@ -198,7 +198,7 @@ func TestHandleGetSelBoxItem(t *testing.T) {
 		t.Fatal("no available slot")
 	}
 
-	handleGetSelBoxItem(sess, &SessionData{Player: player}, uint16(index))
+	handleGetSelBoxItem(sess, &SessionData{Player: player}, int32(index))
 
 	if len(player.BagItems) != 1 {
 		t.Fatalf("expected 1 item in bag, got %d", len(player.BagItems))
