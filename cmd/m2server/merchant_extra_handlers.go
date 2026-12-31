@@ -155,11 +155,13 @@ func handleHorseRun(sess *network.GateSession, sd *SessionData, x, y, dir uint16
 		return
 	}
 
+	if tryUseMapGate(sess, sd, int(x), int(y)) {
+		return
+	}
 	if m := getMap(player.MapName); m == nil || !m.CanWalk(int(x), int(y)) {
 		sendMessage(sess, protocol.SM_MOVEFAIL, x, y, 0, player.ID)
 		return
 	}
-
 	player.X = int(x)
 	player.Y = int(y)
 	player.Direction = byte(dir & 0x07)

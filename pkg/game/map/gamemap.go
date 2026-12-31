@@ -33,6 +33,13 @@ type TMapCellInfo struct {
 	Info TMapUnitInfo
 }
 
+// MapGate 对应 MapInfo.txt 中的地图连接点。
+type MapGate struct {
+	SourceX, SourceY int
+	TargetMap        string
+	TargetX, TargetY int
+}
+
 type MapObject interface {
 	GetID() int32
 	GetX() int
@@ -53,6 +60,7 @@ type GameMap struct {
 	Monsters map[int32]MapObject
 	Heroes   map[int32]MapObject
 	Events   map[int32]MapObject
+	Gates    map[uint32]*MapGate
 
 	SAFE           bool
 	DARK           bool
@@ -78,6 +86,7 @@ func NewGameMap(name, filename string) *GameMap {
 		Monsters: make(map[int32]MapObject),
 		Heroes:   make(map[int32]MapObject),
 		Events:   make(map[int32]MapObject),
+		Gates:    make(map[uint32]*MapGate),
 	}
 }
 
@@ -196,6 +205,34 @@ func (m *GameMap) GetCell(x, y int) *TMapCellInfo {
 		return nil
 	}
 	return &m.Cells[x][y]
+}
+
+func gateKey(x, y int) uint32 {
+	return uint32(uint16(x))<<16 | uint32(uint16(y))
+}
+
+func (m *GameMap) AddGate(sourceX, sourceY int, targetMap string, targetX, targetY int) {
+	if m == nil || targetMap == "" {
+		return
+	}
+	m.Objects.Lock()
+	defer m.Objects.Unlock()
+	m.Gates[gateKey(sourceX, sourceY)] = &MapGate{
+		SourceX:   sourceX,
+		SourceY:   sourceY,
+		TargetMap: targetMap,
+		TargetX:   targetX,
+		TargetY:   targetY,
+	}
+}
+
+func (m *GameMap) GetGate(x, y int) *MapGate {
+	if m == nil {
+		return nil
+	}
+	m.Objects.RLock()
+	defer m.Objects.RUnlock()
+	return m.Gates[gateKey(x, y)]
 }
 
 func (m *GameMap) AddPlayer(obj MapObject) {
@@ -396,6 +433,15 @@ func (mm *MapManager) GetMap(mapName string) *GameMap {
 		return mm.Maps[actual]
 	}
 	return nil
+}
+
+func (mm *MapManager) AddMapRoute(sourceMap string, sourceX, sourceY int, targetMap string, targetX, targetY int) bool {
+	m := mm.GetMap(sourceMap)
+	if m == nil || targetMap == "" {
+		return false
+	}
+	m.AddGate(sourceX, sourceY, targetMap, targetX, targetY)
+	return true
 }
 
 func (mm *MapManager) FindPath(mapName string, startX, startY, endX, endY int) []*PathNode {

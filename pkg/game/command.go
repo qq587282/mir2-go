@@ -431,7 +431,7 @@ func cmdMob(p *actor.Player, params []string) bool {
 		return false
 	}
 	monsterName := params[0]
-	monster := actor.NewMonster(0, monsterName, 0)
+	monster := actor.NewMonsterFromTemplate(monsterName)
 	if monster == nil {
 		p.SendMessage("怪物不存在")
 		return false
@@ -442,7 +442,32 @@ func cmdMob(p *actor.Player, params []string) bool {
 	gm := gamemap.GetMapManager()
 	gameMap := gm.GetMap(p.MapName)
 	if gameMap != nil {
+		dx, dy := 0, 0
+		switch p.Direction & 7 {
+		case 0:
+			dy = -1
+		case 1:
+			dx, dy = 1, -1
+		case 2:
+			dx = 1
+		case 3:
+			dx, dy = 1, 1
+		case 4:
+			dy = 1
+		case 5:
+			dx, dy = -1, 1
+		case 6:
+			dx = -1
+		default:
+			dx, dy = -1, -1
+		}
+		if gameMap.CanWalk(p.X+dx, p.Y+dy) {
+			monster.X = p.X + dx
+			monster.Y = p.Y + dy
+		}
+		actor.GetMonsterManager().AddMonster(monster)
 		gameMap.AddMonster(monster)
+		monster.BroadcastAppear()
 	}
 	p.SendMessage("已生成怪物: " + monsterName)
 	return true

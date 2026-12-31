@@ -896,7 +896,15 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
 - 修复 M2Server 自建 PlayerManager 与 actor 默认管理器不一致，在线玩家查询恢复正常
 - GM 命令权限只校验最低权限；多客户端交易/组队/决斗实机通过
 
-## 52. 后续任务（按优先级）
+## 52. 地图连接点/战斗/寄售联调（已完成）
+
+- 解析 `MapInfo.txt` 地图连接路线，新增 `GameMap.Gates`/`MapManager.AddMapRoute`
+- `CM_WALK/CM_RUN/CM_HORSERUN` 进入连接点发送 `SM_CHANGEMAP`，切换地图并刷新视野
+- 登录/换图广播玩家外观，`sendMapObjects` 发送同图其他玩家
+- `@Mob` 使用真实模板、注册 MonsterManager 并生成到正面格子
+- e2e 新增怪物击杀 `SM_DEATH`、寄售上架/列表/购买/到账验证
+
+## 53. 后续任务（按优先级）
 
 ### P0 协议与基础数据
 

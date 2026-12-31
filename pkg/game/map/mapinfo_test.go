@@ -6,6 +6,36 @@ import (
 	"testing"
 )
 
+func TestParseMapRoute(t *testing.T) {
+	src, sx, sy, dst, dx, dy, ok := parseMapRoute("0    346,186  -> 0122    11,41")
+	if !ok {
+		t.Fatal("expected route to parse")
+	}
+	if src != "0" || sx != 346 || sy != 186 || dst != "0122" || dx != 11 || dy != 41 {
+		t.Fatalf("unexpected route: %s %d %d %s %d %d", src, sx, sy, dst, dx, dy)
+	}
+
+	if _, _, _, _, _, _, ok := parseMapRoute("[0] Bichon"); ok {
+		t.Fatal("map info line should not parse as route")
+	}
+}
+
+func TestGameMapGate(t *testing.T) {
+	m := NewGameMap("0", "")
+	m.AddGate(346, 186, "0122", 11, 41)
+
+	gate := m.GetGate(346, 186)
+	if gate == nil {
+		t.Fatal("expected gate")
+	}
+	if gate.TargetMap != "0122" || gate.TargetX != 11 || gate.TargetY != 41 {
+		t.Fatalf("unexpected gate: %+v", gate)
+	}
+	if m.GetGate(1, 1) != nil {
+		t.Fatal("unexpected gate at empty cell")
+	}
+}
+
 func TestParseMapInfoLine(t *testing.T) {
 	line := `[0] 比奇城|0 0 SAFE EXPRATE(200) SNOW(3) FOG(16777215) OPENSTORE DUEL NORECALLHERO`
 

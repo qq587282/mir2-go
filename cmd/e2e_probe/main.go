@@ -102,6 +102,8 @@ func main() {
 	}
 
 	runMultiClientTests(account, first)
+	runCombatTests(first.client, first)
+	runMapGateTests(first.client, first)
 
 	fmt.Println("--- reconnect to verify persistence ---")
 	first.client.close()
@@ -434,6 +436,106 @@ func bagHasMakeIndex(c *client, makeIndex int32) bool {
 	return false
 }
 
+func runMarketTests(first, second *loginState) {
+	fmt.Println("--- consignment market ---")
+
+	a, b := first.client, second.client
+
+	medMake := int32(0)
+	for i := 0; i < 3; i++ {
+		makeIndex, ok := testMakeItem(a, 1)
+		if !ok {
+			check(false, "market funding item missing")
+			return
+		}
+		medMake = makeIndex
+		a.send(protocol.CM_USERSELLITEM, noahNPCID, loWord(makeIndex), hiWord(makeIndex), 0, drugName)
+		a.collect(1000 * time.Millisecond)
+	}
+
+	marketMake, ok := testMakeItem(a, 1)
+	if !ok {
+		check(false, "market item missing")
+		return
+	}
+
+	a.send(protocol.CM_SENDSELLOFFITEM, noahNPCID, loWord(marketMake), hiWord(marketMake), 0,
+		fmt.Sprintf("100/%s", drugName))
+	pkts := a.collect(1400 * time.Millisecond)
+	check(findPacket(pkts, protocol.SM_SENDUSERSELLOFFITEM_OK) != nil, "listed item on consignment market")
+
+	a.send(protocol.CM_SENDSELLOFFGOODSLIST, 6, 0, 0, 0, "")
+	pkts = a.collect(1400 * time.Millisecond)
+	list := findPacket(pkts, protocol.SM_SENDSELLOFFGOODSLIST)
+	check(list != nil && countEncodedChunks(list.raw) > 0, "seller consignment list contains item")
+
+	b.send(protocol.CM_SENDSELLOFFGOODSLIST, 0, 0, 0, 0, "")
+	pkts = b.collect(1400 * time.Millisecond)
+	list = findPacket(pkts, protocol.SM_SENDSELLOFFGOODSLIST)
+	check(list != nil && countEncodedChunks(list.raw) > 0, "market list visible to buyer")
+
+	if medMake != 0 {
+		a.send(protocol.CM_SAY, 0, 0, 0, 0, "@Recall "+second.char)
+		a.collect(1000 * time.Millisecond)
+		b.collect(1000 * time.Millisecond)
+	}
+	a.send(protocol.CM_DEALTRY, 0, 0, 0, 0, second.char)
+	a.collect(1400 * time.Millisecond)
+	b.collect(1400 * time.Millisecond)
+	a.send(protocol.CM_DEALCHGGOLD, 100, 0, 0, 0, "")
+	pkts = a.collect(1400 * time.Millisecond)
+	check(findPacket(pkts, protocol.SM_DEALCHGGOLD_OK) != nil, "trade gold added by seller")
+	a.send(protocol.CM_DEALEND, 0, 0, 0, 0, "")
+	a.collect(1000 * time.Millisecond)
+	b.send(protocol.CM_DEALEND, 0, 0, 0, 0, "")
+	a.collect(1400 * time.Millisecond)
+	b.collect(1400 * time.Millisecond)
+
+	b.send(protocol.CM_SENDBUYSELLOFFITEM, 0, loWord(marketMake), hiWord(marketMake), 0, drugName)
+	pkts = b.collect(1600 * time.Millisecond)
+	check(findPacket(pkts, protocol.SM_SENDBUYSELLOFFITEM_OK) != nil, "buyer purchased consignment item")
+	check(bagHasMakeIndex(b, marketMake), "consignment item arrived in buyer bag")
+
+	a.collect(900 * time.Millisecond)
+}
+
+func runCombatTests(c *client, state *loginState) {
+	fmt.Println("--- monster combat ---")
+
+	c.send(protocol.CM_TURN, makeLong(state.x, state.y), 0, 0, 0, "")
+	c.collect(900 * time.Millisecond)
+	c.send(protocol.CM_SAY, 0, 0, 0, 0, "@MOB BugBat")
+	c.collect(1400 * time.Millisecond)
+
+	killed := false
+	for i := 0; i < 8; i++ {
+		c.send(protocol.CM_HIT, makeLong(state.x, state.y), 0, 0, 0, "")
+		if findPacket(c.collect(1000*time.Millisecond), protocol.SM_DEATH) != nil {
+			killed = true
+			break
+		}
+	}
+	check(killed, "CM_HIT killed spawned monster and broadcast SM_DEATH")
+}
+
+func runMapGateTests(c *client, state *loginState) {
+	fmt.Println("--- map gate ---")
+
+	c.send(protocol.CM_SAY, 0, 0, 0, 0, "@PositionMove 0 345 186")
+	c.collect(1200 * time.Millisecond)
+
+	c.send(protocol.CM_WALK, makeLong(346, 186), 0, 2, 0, "")
+	pkts := c.collect(3000 * time.Millisecond)
+	gate := findPacket(pkts, protocol.SM_CHANGEMAP)
+	check(gate != nil && strings.TrimSpace(string(gate.body)) == "0122",
+		"CM_WALK used map gate and entered 0122")
+	if gate != nil {
+		state.mapName = strings.TrimSpace(string(gate.body))
+		state.x = int(gate.param)
+		state.y = int(gate.tag)
+	}
+}
+
 func runMultiClientTests(account string, first *loginState) {
 	fmt.Println("--- multi-client trade / group / duel ---")
 
@@ -474,6 +576,8 @@ func runMultiClientTests(account string, first *loginState) {
 	check(findPacket(pktsA, protocol.SM_DEALSUCCESS) != nil, "trade completed for initiator")
 	check(findPacket(pktsB, protocol.SM_DEALSUCCESS) != nil, "trade completed for partner")
 	check(bagHasMakeIndex(second.client, makeIndex), "traded item arrived in partner bag")
+
+	runMarketTests(first, second)
 
 	first.client.send(protocol.CM_CREATEGROUP, 0, 0, 0, 0, second.char)
 	pktsA = first.client.collect(1400 * time.Millisecond)

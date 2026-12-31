@@ -1141,6 +1141,7 @@ func startPlayerSession(sess *network.GateSession, sd *SessionData, char *db.Cha
 
 	if m := MapMgr.GetMap(player.MapName); m != nil {
 		m.AddPlayer(player)
+		broadcastToMap(player.MapName, player.X, player.Y, 12, buildPlayerAppearPacket(player))
 	}
 
 	newMapMsg := &protocol.TDefaultMessage{
@@ -1230,6 +1231,81 @@ func yFromRecog(recog int32) uint16 {
 	return uint16((uint32(recog) >> 16) & 0xFFFF)
 }
 
+func buildPlayerAppearPacket(player *actor.Player) []byte {
+	msg := &protocol.TDefaultMessage{
+		Recog:  player.ID,
+		Ident:  protocol.SM_TURN,
+		Param:  uint16(player.X),
+		Tag:    uint16(player.Y),
+		Series: uint16(player.Direction),
+	}
+	data := make([]byte, 0, protocol.SizeDefaultMessage+32)
+	data = append(data, msg.Pack()...)
+	data = append(data, actorCharDescBody(player)...)
+	return data
+}
+
+func tryUseMapGate(sess *network.GateSession, sd *SessionData, nx, ny int) bool {
+	if sess == nil || sd == nil || sd.Player == nil {
+		return false
+	}
+	player := sd.Player
+	current := getMap(player.MapName)
+	if current == nil {
+		return false
+	}
+	gate := current.GetGate(nx, ny)
+	if gate == nil {
+		return false
+	}
+	target := getMap(gate.TargetMap)
+	if target == nil {
+		logger.Warn("Map gate target missing",
+			zap.String("from", player.MapName),
+			zap.String("to", gate.TargetMap),
+		)
+		return false
+	}
+
+	oldMapName, oldX, oldY := player.MapName, player.X, player.Y
+	current.DelPlayer(player.ID)
+
+	player.MapName = gate.TargetMap
+	player.X = gate.TargetX
+	player.Y = gate.TargetY
+	target.AddPlayer(player)
+
+	disappear := &protocol.TDefaultMessage{Ident: protocol.SM_DISAPPEAR, Recog: player.ID}
+	broadcastToMap(oldMapName, oldX, oldY, 12, disappear.Pack())
+	broadcastToMap(player.MapName, player.X, player.Y, 12, buildPlayerAppearPacket(player))
+
+	darkness := uint16(0)
+	if target.DARK {
+		darkness = 1
+	}
+	msg := &protocol.TDefaultMessage{
+		Recog:  player.ID,
+		Ident:  protocol.SM_CHANGEMAP,
+		Param:  uint16(player.X),
+		Tag:    uint16(player.Y),
+		Series: darkness,
+	}
+	data := append(msg.Pack(), encodeTextBody(player.MapName)...)
+	sess.Send(network.EncodePacket(data))
+
+	sendMapObjects(sess, player)
+	sendHealth(sess, player)
+
+	logger.Info("Player entered another map",
+		zap.String("player", player.Name),
+		zap.String("from", oldMapName),
+		zap.String("to", player.MapName),
+		zap.Int("x", player.X),
+		zap.Int("y", player.Y),
+	)
+	return true
+}
+
 func handleTurn(sess *network.GateSession, sd *SessionData, x, y, dir uint16) {
 	if sd == nil || sd.Player == nil {
 		return
@@ -1248,6 +1324,9 @@ func handleWalk(sess *network.GateSession, sd *SessionData, x, y, dir uint16) {
 	}
 
 	xi, yi := int(x), int(y)
+	if tryUseMapGate(sess, sd, xi, yi) {
+		return
+	}
 	m := MapMgr.GetMap(sd.Player.MapName)
 	if m == nil || !m.CanWalk(xi, yi) {
 		sendMessage(sess, protocol.SM_MOVEFAIL, x, y, 0, sd.Player.ID)
@@ -1269,6 +1348,9 @@ func handleRun(sess *network.GateSession, sd *SessionData, x, y, dir uint16) {
 		return
 	}
 	xi, yi := int(x), int(y)
+	if tryUseMapGate(sess, sd, xi, yi) {
+		return
+	}
 	m := MapMgr.GetMap(sd.Player.MapName)
 	if m == nil || !m.CanWalk(xi, yi) {
 		sendMessage(sess, protocol.SM_MOVEFAIL, x, y, 0, sd.Player.ID)

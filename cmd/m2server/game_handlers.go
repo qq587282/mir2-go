@@ -169,6 +169,17 @@ func sendMapObjects(sess *network.GateSession, player *actor.Player) {
 		return
 	}
 
+	for _, obj := range m.GetPlayers() {
+		other, ok := obj.(*actor.Player)
+		if !ok || other == nil || other.ID == player.ID || !other.Alive {
+			continue
+		}
+		if abs(other.X-player.X) > 12 || abs(other.Y-player.Y) > 12 {
+			continue
+		}
+		sess.Send(network.EncodePacket(buildPlayerAppearPacket(other)))
+	}
+
 	for _, obj := range m.GetMonsters() {
 		mon, ok := obj.(*actor.TMonster)
 		if !ok || !mon.Alive {

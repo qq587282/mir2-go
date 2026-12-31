@@ -68,6 +68,9 @@ func (mm *MapManager) LoadMapInfoFile(path string) error {
 			continue
 		}
 		if !strings.HasPrefix(line, "[") {
+			if srcMap, sx, sy, dstMap, dx, dy, ok := parseMapRoute(line); ok {
+				mm.AddMapRoute(srcMap, sx, sy, dstMap, dx, dy)
+			}
 			continue
 		}
 
@@ -87,6 +90,37 @@ func (mm *MapManager) LoadMapInfoFile(path string) error {
 	}
 
 	return nil
+}
+
+func parseMapRoute(line string) (string, int, int, string, int, int, bool) {
+	arrow := strings.Index(line, "->")
+	if arrow < 0 {
+		return "", 0, 0, "", 0, 0, false
+	}
+
+	fields := func(s string) []string {
+		return strings.FieldsFunc(s, func(r rune) bool {
+			return r == ' ' || r == '\t' || r == ','
+		})
+	}
+
+	left := fields(line[:arrow])
+	right := fields(line[arrow+2:])
+	if len(left) < 3 || len(right) < 3 {
+		return "", 0, 0, "", 0, 0, false
+	}
+
+	sourceMap := strings.TrimSpace(left[0])
+	sourceX, err1 := strconv.Atoi(left[1])
+	sourceY, err2 := strconv.Atoi(left[2])
+	targetMap := strings.TrimSpace(right[0])
+	targetX, err3 := strconv.Atoi(right[1])
+	targetY, err4 := strconv.Atoi(right[2])
+	if err1 != nil || err2 != nil || err3 != nil || err4 != nil || sourceMap == "" || targetMap == "" {
+		return "", 0, 0, "", 0, 0, false
+	}
+
+	return sourceMap, sourceX, sourceY, targetMap, targetX, targetY, true
 }
 
 func parseMapInfoLine(line string) (string, TMapFlag, bool) {
