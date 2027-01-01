@@ -1370,6 +1370,8 @@ mklink /J D:\code\mir2-go\maps "G:\...\Mir200\Map"
 - **地图连接点**：解析 `MapInfo.txt` 中 `源图 x,y -> 目标图 x,y` 路线，`CM_WALK/CM_RUN/CM_HORSERUN` 踩到连接点时发送 `SM_CHANGEMAP` 并切换地图、刷新视野
 - **玩家视野**：登录/换图时向附近玩家广播外观，`sendMapObjects` 补发同图其他玩家；修复玩家互相不可见
 - **战斗 e2e**：GM 生成怪物现在注册到怪物管理器并广播外观，`CM_HIT` 击杀后广播 `SM_DEATH`
+- **组队同步**：创建/加入/移除成员时向全组广播 `SM_GROUPMEMBERS`
+- **行会面板**：`SM_OPENGUILDDLG` body 补全公会名/指挥模式/公告/敌对/盟友，客户端可完整显示
 - **寄售 e2e**：上架、双方列表、跨角色购买、买家背包到账均通过真实双连接验证
 - **GM `@Mob`**：改用真实怪物模板并生成到角色正面格子，便于测试与 GM 使用
 

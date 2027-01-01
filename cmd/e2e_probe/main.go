@@ -87,6 +87,28 @@ func main() {
 			}
 			fmt.Println("guild-only checks passed")
 			return
+		case "group":
+			a, err := fullLogin(account, fmt.Sprintf("GrpA%05d", time.Now().UnixNano()%100000))
+			if err != nil {
+				fatal("group-only login A failed: %v", err)
+			}
+			b, err := fullLogin(account, fmt.Sprintf("GrpB%05d", time.Now().UnixNano()%100000))
+			if err != nil {
+				fatal("group-only login B failed: %v", err)
+			}
+			a.client.send(protocol.CM_CREATEGROUP, 0, 0, 0, 0, b.char)
+			pa := a.client.collect(1600 * time.Millisecond)
+			pb := b.client.collect(1600 * time.Millisecond)
+			check(findPacket(pa, protocol.SM_CREATEGROUP_OK) != nil, "group created")
+			check(findPacket(pb, protocol.SM_GROUPMEMBERS) != nil, "partner received group members")
+			a.client.send(protocol.CM_DELGROUPMEMBER, 0, 0, 0, 0, b.char)
+			pa = a.client.collect(1600 * time.Millisecond)
+			check(findPacket(pa, protocol.SM_GROUPDELMEM_OK) != nil, "group member removed")
+			if failed > 0 {
+				fatal("%d check(s) failed", failed)
+			}
+			fmt.Println("group-only checks passed")
+			return
 		}
 	}
 
@@ -586,7 +608,8 @@ func runGuildTests(account string, first *loginState) {
 
 	third.client.send(protocol.CM_OPENGUILDDLG, 0, 0, 0, 0, "")
 	pkts = third.client.collect(1400 * time.Millisecond)
-	check(findPacket(pkts, protocol.SM_OPENGUILDDLG) != nil, "guild dialog opens for founder")
+	guildDlg := findPacket(pkts, protocol.SM_OPENGUILDDLG)
+	check(guildDlg != nil && strings.Contains(string(guildDlg.body), guildName), "guild dialog opens for founder with guild info")
 
 	third.client.send(protocol.CM_GUILDADDMEMBER, 0, 0, 0, 0, first.char)
 	pkts = third.client.collect(1600 * time.Millisecond)
@@ -711,7 +734,9 @@ func runMultiClientTests(account string, first *loginState) {
 
 	first.client.send(protocol.CM_CREATEGROUP, 0, 0, 0, 0, second.char)
 	pktsA = first.client.collect(1400 * time.Millisecond)
+	pktsB = second.client.collect(1400 * time.Millisecond)
 	check(findPacket(pktsA, protocol.SM_CREATEGROUP_OK) != nil, "group created")
+	check(findPacket(pktsB, protocol.SM_GROUPMEMBERS) != nil, "partner received group member list")
 
 	first.client.send(protocol.CM_DELGROUPMEMBER, 0, 0, 0, 0, second.char)
 	pktsA = first.client.collect(1400 * time.Millisecond)

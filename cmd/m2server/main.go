@@ -2031,7 +2031,33 @@ func handleCreateGroup(sess *network.GateSession, sd *SessionData, body []byte) 
 	}
 
 	sendMessage(sess, protocol.SM_CREATEGROUP_OK, 0, 0, 0, group.GroupID)
+	broadcastGroupMembers(group)
 	triggerGroupCreate(sd.Player)
+}
+
+func broadcastGroupMembers(group *actor.TGroup) {
+	if group == nil {
+		return
+	}
+	members := group.GetMembers()
+	names := make([]string, 0, len(members))
+	for _, member := range members {
+		if member != nil {
+			names = append(names, member.Name)
+		}
+	}
+	if len(names) == 0 {
+		return
+	}
+	body := encodeTextBody(strings.Join(names, "/"))
+	for _, member := range members {
+		if member == nil {
+			continue
+		}
+		if sess := findSession(member); sess != nil {
+			sendPacket(sess, protocol.SM_GROUPMEMBERS, body)
+		}
+	}
 }
 
 func handleAddGroupMember(sess *network.GateSession, sd *SessionData, body []byte) {
@@ -2063,6 +2089,7 @@ func handleAddGroupMember(sess *network.GateSession, sd *SessionData, body []byt
 
 	if group.AddMember(targetPlayer) {
 		sendMessage(sess, protocol.SM_GROUPADDMEM_OK, 0, 0, 0, targetPlayer.ID)
+		broadcastGroupMembers(group)
 		triggerGroupAddMember(sd.Player)
 		triggerGroupAddMember(targetPlayer)
 	} else {
@@ -2094,6 +2121,7 @@ func handleDelGroupMember(sess *network.GateSession, sd *SessionData, body []byt
 
 	if group.DelMember(targetPlayer) {
 		sendMessage(sess, protocol.SM_GROUPDELMEM_OK, 0, 0, 0, targetPlayer.ID)
+		broadcastGroupMembers(group)
 		triggerGroupDelMember(sd.Player)
 		triggerGroupDelMember(targetPlayer)
 	} else {
@@ -2127,8 +2155,52 @@ func handleOpenGuildDlg(sess *network.GateSession, sd *SessionData) {
 		sendMessage(sess, protocol.SM_OPENGUILDDLG_FAIL, 0, 0, 0, 0)
 		return
 	}
+	g := guild.DefaultGuildManager.GetGuild(sd.Player.GuildID)
+	if g == nil {
+		sendMessage(sess, protocol.SM_OPENGUILDDLG_FAIL, 0, 0, 0, 0)
+		return
+	}
 
-	sendMessage(sess, protocol.SM_OPENGUILDDLG, 0, 0, 0, sd.Player.GuildID)
+	var body strings.Builder
+	body.WriteString(g.Name)
+	body.WriteByte('\r')
+	body.WriteString(" ")
+	body.WriteByte('\r')
+	if sd.Player.GuildRank == int(guild.GUILDRANK_LEADER) {
+		body.WriteString("1\r")
+	} else {
+		body.WriteString("0\r")
+	}
+	body.WriteString("<Notice>\r")
+	for _, line := range strings.Split(g.Notice, "\n") {
+		line = strings.TrimRight(line, "\r")
+		if line == "" {
+			continue
+		}
+		body.WriteString(line)
+		body.WriteByte('\r')
+	}
+	body.WriteString("<KillGuilds>\r")
+	for _, id := range g.EnemyList {
+		if enemy := guild.DefaultGuildManager.GetGuild(id); enemy != nil {
+			body.WriteString(enemy.Name)
+			body.WriteByte('\r')
+		}
+	}
+	body.WriteString("<AllyGuilds>\r")
+	for _, id := range g.AllyList {
+		if ally := guild.DefaultGuildManager.GetGuild(id); ally != nil {
+			body.WriteString(ally.Name)
+			body.WriteByte('\r')
+		}
+	}
+
+	msg := &protocol.TDefaultMessage{
+		Ident:  protocol.SM_OPENGUILDDLG,
+		Series: 1,
+	}
+	data := append(msg.Pack(), encodeTextBody(body.String())...)
+	sess.Send(network.EncodePacket(data))
 }
 
 func encodeTextBody(text string) []byte {

@@ -903,6 +903,8 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
 - 登录/换图广播玩家外观，`sendMapObjects` 发送同图其他玩家
 - `@Mob` 使用真实模板、注册 MonsterManager 并生成到正面格子
 - e2e 新增怪物击杀 `SM_DEATH`、寄售上架/列表/购买/到账验证
+- 组队创建/加入/移除向全组广播 `SM_GROUPMEMBERS`
+- `SM_OPENGUILDDLG` 补全公会名/指挥模式/公告/敌对/盟友 body
 
 ## 53. 行会创建/持久化（已完成）
 
