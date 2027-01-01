@@ -196,6 +196,43 @@ func initQFunctionHooks() {
 			spaceMovePlayer(sess, player, mapName, x, y, false)
 		}
 	}
+	actor.OnExchangeMap = func(player *actor.Player, mapName string) {
+		x, y, ok := randomStartPoint(mapName)
+		if !ok {
+			if m := MapMgr.GetMap(mapName); m != nil {
+				for i := 0; i < 100; i++ {
+					cx, cy := m.Width/2+randInt(21)-10, m.Height/2+randInt(21)-10
+					if m.CanWalk(cx, cy) {
+						x, y, ok = cx, cy, true
+						break
+					}
+				}
+			}
+		}
+		if !ok {
+			x, y = 0, 0
+		}
+		if sess := findSession(player); sess != nil {
+			spaceMovePlayer(sess, player, mapName, x, y, false)
+		}
+	}
+	actor.OnGoHome = func(player *actor.Player) {
+		homeMap, homeX, homeY := "0", 300, 500
+		if cfg != nil {
+			if cfg.M2Server.HomeMap != "" {
+				homeMap = cfg.M2Server.HomeMap
+			}
+			if cfg.M2Server.HomeX > 0 {
+				homeX = cfg.M2Server.HomeX
+			}
+			if cfg.M2Server.HomeY > 0 {
+				homeY = cfg.M2Server.HomeY
+			}
+		}
+		if sess := findSession(player); sess != nil {
+			spaceMovePlayer(sess, player, homeMap, homeX, homeY, false)
+		}
+	}
 	actor.OnPlayerScatter = func(killer, dead *actor.Player, itemName, mapName string, x, y int) {
 		runQFunctionVars(killer, "@ScatterBagItems", map[string]string{
 			"SCATTERITEM":  itemName,

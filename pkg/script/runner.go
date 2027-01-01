@@ -12,6 +12,7 @@ import (
 	gamemap "github.com/mir2go/mir2/pkg/game/map"
 	"github.com/mir2go/mir2/pkg/game/pet"
 	"github.com/mir2go/mir2/pkg/game/skill"
+	"github.com/mir2go/mir2/pkg/protocol"
 )
 
 // Context 保存一次脚本执行所需的角色与 NPC 上下文。
@@ -20,6 +21,7 @@ type Context struct {
 
 	// TargetPlayer 是 S0.GIVE 等带目标前缀命令的操作对象。
 	TargetPlayer *actor.Player
+	TargetHero   *actor.Hero
 
 	NPCName string
 	NPCMap  string
@@ -42,6 +44,9 @@ type Context struct {
 	OpenShop  bool
 	DealMenu  bool
 	UpgradeUI bool
+
+	BatchMaps  []string
+	BatchDelay int
 }
 
 func NewContext(player *actor.Player) *Context {
@@ -170,8 +175,13 @@ func (se *ScriptEngine) runWithContext(script *Script, ctx *Context, start int) 
 		next := se.CurLine + 1
 
 		ctx.TargetPlayer = nil
+		ctx.TargetHero = nil
 		if line.Target != "" {
-			ctx.TargetPlayer = resolveTargetPlayer(ctx, line.Target)
+			if strings.EqualFold(line.Target, "HERO") {
+				ctx.TargetHero = activeHero(ctx)
+			} else {
+				ctx.TargetPlayer = resolveTargetPlayer(ctx, line.Target)
+			}
 		}
 
 		switch line.Command {
@@ -265,6 +275,54 @@ func (se *ScriptEngine) runWithContext(script *Script, ctx *Context, start int) 
 
 		case "SENDMSG":
 			se.doSendMsg(line.Params, ctx)
+
+		case "SENDCOLORMSG":
+			se.doSendColorMsg(line.Params, ctx)
+
+		case "CHANGEJOB":
+			se.doChangeJob(line.Params, ctx)
+
+		case "EXCHANGEMAP":
+			if target := activePlayer(ctx); target != nil && len(line.Params) >= 1 && actor.OnExchangeMap != nil {
+				actor.OnExchangeMap(target, line.Params[0])
+			}
+
+		case "GOHOME":
+			if target := activePlayer(ctx); target != nil && actor.OnGoHome != nil {
+				actor.OnGoHome(target)
+			}
+
+		case "ADDBATCH":
+			if ctx != nil && len(line.Params) >= 1 {
+				ctx.BatchMaps = append(ctx.BatchMaps, line.Params[0])
+			}
+
+		case "BATCHDELAY":
+			if ctx != nil && len(line.Params) >= 1 {
+				ctx.BatchDelay = atoiDefault(line.Params[0], 0)
+			}
+
+		case "BATCHMOVE":
+			if ctx != nil {
+				if target := activePlayer(ctx); target != nil && len(ctx.BatchMaps) > 0 && actor.OnExchangeMap != nil {
+					dest := ctx.BatchMaps[rand.Intn(len(ctx.BatchMaps))]
+					ctx.BatchMaps = nil
+					actor.OnExchangeMap(target, dest)
+				}
+			}
+
+		case "HEROLOGOUT":
+			if target := activePlayer(ctx); target != nil && target.MyHero != nil {
+				hero := target.MyHero
+				if gm := gamemap.GetMapManager().GetMap(hero.MapName); gm != nil {
+					gm.DelHero(hero.ID)
+				}
+				target.HeroRecord = hero
+				target.MyHero = nil
+				if actor.OnHeroRecordChanged != nil {
+					actor.OnHeroRecordChanged(target)
+				}
+			}
 
 		case "MESSAGEBOX":
 			ctx.System(strings.Join(line.Params, " "))
@@ -399,6 +457,15 @@ func (se *ScriptEngine) runWithContext(script *Script, ctx *Context, start int) 
 					}
 				}
 			}
+
+		case "ADDSKILL":
+			se.doAddSkill(line.Params, ctx)
+
+		case "CHANGELEVEL":
+			se.doChangeHeroLevel(line.Params, ctx)
+
+		case "HUMANHP", "HUMANMP":
+			se.doChangeHumanStat(line.Command, line.Params, ctx)
 
 		case "DELETEHERO":
 			if ctx.Player != nil {
@@ -582,7 +649,55 @@ func (se *ScriptEngine) checkConditionsFor(conditions []Condition, ctx *Context)
 	return true
 }
 
+func evalHeroCondition(cond Condition, ctx *Context) bool {
+	hero := activeHero(ctx)
+	if hero == nil {
+		return false
+	}
+	switch cond.Type {
+	case "CHECKONLINE":
+		return ctx.Player != nil && ctx.Player.MyHero != nil && ctx.Player.MyHero.ID == hero.ID
+	case "CHECKJOB":
+		if len(cond.Params) < 1 {
+			return false
+		}
+		want := strings.ToLower(cond.Params[0])
+		switch want {
+		case "warrior", "warr", "war", "0":
+			return hero.HeroJob == actor.JobWarr
+		case "wizard", "wiz", "1":
+			return hero.HeroJob == actor.JobWizard
+		case "taoist", "taos", "tao", "2":
+			return hero.HeroJob == actor.JobTaos
+		}
+		return false
+	case "CHANGELEVEL", "CHECKLEVELEX", "CHECKLEVEL":
+		return compareValue(int64(hero.Level), cond.Params)
+	case "HUMANHP":
+		return compareValue(int64(hero.HP), cond.Params)
+	case "HUMANMP":
+		return compareValue(int64(hero.MP), cond.Params)
+	case "CHECKSKILL":
+		if len(cond.Params) < 1 {
+			return false
+		}
+		for _, m := range hero.MagicList {
+			if m == nil {
+				continue
+			}
+			if magic := skill.DefaultMagicManager.GetMagic(m.MagIdx); magic != nil && strings.EqualFold(magic.MagicName, cond.Params[0]) {
+				return true
+			}
+		}
+		return false
+	}
+	return false
+}
+
 func (se *ScriptEngine) evalCondition(cond Condition, ctx *Context) bool {
+	if strings.EqualFold(cond.Target, "HERO") {
+		return evalHeroCondition(cond, ctx)
+	}
 	player := ctx.Player
 	if cond.Target != "" {
 		player = resolveTargetPlayer(ctx, cond.Target)
@@ -590,7 +705,7 @@ func (se *ScriptEngine) evalCondition(cond Condition, ctx *Context) bool {
 
 	switch cond.Type {
 	case "CHECKGAMEPOINT":
-		if player == nil || len(cond.Params) < 2 {
+		if player == nil || len(cond.Params) < 1 {
 			return false
 		}
 		return compareValue(int64(player.GamePoint), cond.Params)
@@ -612,16 +727,48 @@ func (se *ScriptEngine) evalCondition(cond Condition, ctx *Context) bool {
 		return int64(player.GetQuestFlag(idx)) == int64(atoiDefault(cond.Params[1], 0))
 
 	case "CHECKLEVELEX", "CHECKLEVEL":
-		if player == nil || len(cond.Params) < 2 {
+		if player == nil || len(cond.Params) < 1 {
 			return false
 		}
 		return compareValue(int64(player.Level), cond.Params)
 
 	case "CHECKGOLD":
-		if player == nil || len(cond.Params) < 2 {
+		if player == nil || len(cond.Params) < 1 {
 			return false
 		}
 		return compareValue(int64(player.Gold), cond.Params)
+
+	case "ISADMIN":
+		return player != nil && player.Permission >= 10
+
+	case "DAYTIME":
+		if len(cond.Params) < 1 {
+			return false
+		}
+		hour := time.Now().Hour()
+		switch strings.ToLower(cond.Params[0]) {
+		case "sunrise", "sunraise":
+			return hour >= 5 && hour < 7
+		case "day":
+			return hour >= 7 && hour < 17
+		case "sunset":
+			return hour >= 17 && hour < 19
+		case "night":
+			return hour >= 19 || hour < 5
+		}
+		return false
+
+	case "DAYOFWEEK":
+		if len(cond.Params) < 1 {
+			return false
+		}
+		days := map[string]time.Weekday{
+			"sunday": time.Sunday, "monday": time.Monday, "tuesday": time.Tuesday,
+			"wednesday": time.Wednesday, "thursday": time.Thursday,
+			"friday": time.Friday, "saturday": time.Saturday,
+		}
+		want, ok := days[strings.ToLower(cond.Params[0])]
+		return ok && time.Now().Weekday() == want
 
 	case "HAVEHERO":
 		if player == nil {
@@ -636,11 +783,11 @@ func (se *ScriptEngine) evalCondition(cond Condition, ctx *Context) bool {
 		return player.MyHero != nil
 
 	case "CHECKBANK", "CHECKBANKGOLD", "CHECKSTORAGEGOLD":
-		if player == nil || len(cond.Params) < 2 {
+		if player == nil || len(cond.Params) < 1 {
 			return false
 		}
 		bank := int64(0)
-		if storage := actor.DefaultStorageManager.GetStorage(player.ID); storage != nil {
+		if storage := actor.DefaultStorageManager.GetStorage(player.CharID); storage != nil {
 			bank = int64(storage.GetGold())
 		}
 		return compareValue(bank, cond.Params)
@@ -759,7 +906,7 @@ func (se *ScriptEngine) evalCondition(cond Condition, ctx *Context) bool {
 		return false
 
 	case "CHECKPKPOINT":
-		if player == nil || len(cond.Params) < 2 {
+		if player == nil || len(cond.Params) < 1 {
 			return false
 		}
 		return compareValue(int64(player.PKPoint), cond.Params)
@@ -867,6 +1014,16 @@ func (se *ScriptEngine) evalCondition(cond Condition, ctx *Context) bool {
 }
 
 func compareValue(actual int64, params []string) bool {
+	if len(params) == 0 {
+		return false
+	}
+	if len(params) == 1 {
+		want, err := strconv.ParseInt(params[0], 10, 64)
+		if err != nil {
+			return false
+		}
+		return actual >= want
+	}
 	op := params[0]
 	want, err := strconv.ParseInt(params[1], 10, 64)
 	if err != nil {
@@ -1011,6 +1168,22 @@ func activePlayer(ctx *Context) *actor.Player {
 	return ctx.Player
 }
 
+func activeHero(ctx *Context) *actor.Hero {
+	if ctx == nil {
+		return nil
+	}
+	if ctx.TargetHero != nil {
+		return ctx.TargetHero
+	}
+	if ctx.Player == nil {
+		return nil
+	}
+	if ctx.Player.MyHero != nil {
+		return ctx.Player.MyHero
+	}
+	return ctx.Player.HeroRecord
+}
+
 // playerManagerCountOnMap 统计指定地图上的在线角色数量。
 func playerManagerCountOnMap(mapName string) int {
 	count := 0
@@ -1029,8 +1202,243 @@ func absInt(v int) int {
 	return v
 }
 
+func (se *ScriptEngine) doAddSkill(params []string, ctx *Context) {
+	if ctx == nil || len(params) < 1 {
+		return
+	}
+	name := params[0]
+	level := 1
+	if len(params) > 1 {
+		if v, err := strconv.Atoi(params[1]); err == nil && v > 0 {
+			level = v
+		}
+	}
+	magic := skill.DefaultMagicManager.FindByName(name)
+	if magic == nil {
+		return
+	}
+
+	hero := activeHero(ctx)
+	if hero != nil {
+		for _, m := range hero.MagicList {
+			if m != nil && m.MagIdx == magic.MagicID {
+				m.Level = uint8(level)
+				return
+			}
+		}
+		hero.MagicList = append(hero.MagicList, &protocol.THumMagic{
+			MagIdx: magic.MagicID,
+			Level:  uint8(level),
+		})
+		if actor.OnHeroRecordChanged != nil {
+			actor.OnHeroRecordChanged(ctx.Player)
+		}
+		return
+	}
+
+	player := activePlayer(ctx)
+	if player == nil {
+		return
+	}
+	for _, m := range player.MagicList {
+		if m != nil && m.MagIdx == magic.MagicID {
+			m.Level = uint8(level)
+			return
+		}
+	}
+	player.AddMagic(&protocol.THumMagic{MagIdx: magic.MagicID, Level: uint8(level)})
+}
+
+func parseScriptSigned(params []string) (int, string, bool) {
+	if len(params) < 1 {
+		return 0, "", false
+	}
+	op := "="
+	value := params[0]
+	if len(params) >= 2 {
+		switch params[0] {
+		case "+", "-", "=":
+			op = params[0]
+			value = params[1]
+		}
+	}
+	v, err := strconv.Atoi(value)
+	if err != nil {
+		return 0, "", false
+	}
+	return v, op, true
+}
+
+func applySigned(current int, value int, op string) int {
+	switch op {
+	case "+":
+		return current + value
+	case "-":
+		return current - value
+	default:
+		return value
+	}
+}
+
+func (se *ScriptEngine) doChangeHeroLevel(params []string, ctx *Context) {
+	value, op, ok := parseScriptSigned(params)
+	if !ok {
+		return
+	}
+	hero := activeHero(ctx)
+	if hero != nil {
+		level := applySigned(int(hero.Level), value, op)
+		if level < 0 {
+			level = 0
+		}
+		if level > 65535 {
+			level = 65535
+		}
+		hero.Level = int32(level)
+		hero.RecalculateAbility()
+		if hero.HP > hero.MaxHP {
+			hero.HP = hero.MaxHP
+		}
+		if hero.MP > hero.MaxMP {
+			hero.MP = hero.MaxMP
+		}
+		if actor.OnHeroRecordChanged != nil && ctx.Player != nil {
+			actor.OnHeroRecordChanged(ctx.Player)
+		}
+		return
+	}
+	player := activePlayer(ctx)
+	if player == nil {
+		return
+	}
+	level := applySigned(int(player.Level), value, op)
+	if level < 1 {
+		level = 1
+	}
+	player.Level = int32(level)
+}
+
+func (se *ScriptEngine) doChangeHumanStat(command string, params []string, ctx *Context) {
+	value, op, ok := parseScriptSigned(params)
+	if !ok {
+		return
+	}
+	hero := activeHero(ctx)
+	if hero != nil {
+		if command == "HUMANHP" {
+			maxHP := applySigned(int(hero.MaxHP), value, op)
+			if maxHP < 1 {
+				maxHP = 1
+			}
+			hero.MaxHP = int32(maxHP)
+			if hero.HP > hero.MaxHP {
+				hero.HP = hero.MaxHP
+			}
+		} else {
+			maxMP := applySigned(int(hero.MaxMP), value, op)
+			if maxMP < 1 {
+				maxMP = 1
+			}
+			hero.MaxMP = int32(maxMP)
+			if hero.MP > hero.MaxMP {
+				hero.MP = hero.MaxMP
+			}
+		}
+		if actor.OnHeroRecordChanged != nil && ctx.Player != nil {
+			actor.OnHeroRecordChanged(ctx.Player)
+		}
+		return
+	}
+	player := activePlayer(ctx)
+	if player == nil {
+		return
+	}
+	if command == "HUMANHP" {
+		player.MaxHP = int32(applySigned(int(player.MaxHP), value, op))
+		if player.MaxHP < 1 {
+			player.MaxHP = 1
+		}
+		if player.HP > player.MaxHP {
+			player.HP = player.MaxHP
+		}
+	} else {
+		player.MaxMP = int32(applySigned(int(player.MaxMP), value, op))
+		if player.MaxMP < 1 {
+			player.MaxMP = 1
+		}
+		if player.MP > player.MaxMP {
+			player.MP = player.MaxMP
+		}
+	}
+}
+
+func (se *ScriptEngine) doSendColorMsg(params []string, ctx *Context) {
+	if ctx == nil || len(params) == 0 {
+		return
+	}
+
+	fg, bg := byte(0), byte(0)
+	text := strings.Join(params, " ")
+	if len(params) >= 4 {
+		if _, err := strconv.Atoi(params[0]); err == nil {
+			fg = byte(atoiDefault(params[1], 0))
+			bg = byte(atoiDefault(params[2], 0))
+			text = strings.Join(params[3:], " ")
+		}
+	}
+	text = substituteVariables(text, ctx)
+	_ = bg
+	ctx.SystemWithColor(text, fg)
+}
+
+func (se *ScriptEngine) doChangeJob(params []string, ctx *Context) {
+	if ctx == nil || len(params) < 1 {
+		return
+	}
+	player := activePlayer(ctx)
+	if player == nil {
+		return
+	}
+	switch strings.ToLower(params[0]) {
+	case "warrior", "warr", "war", "0":
+		player.Job = actor.JobWarr
+	case "wizard", "wiz", "1":
+		player.Job = actor.JobWizard
+	case "taoist", "taos", "tao", "2":
+		player.Job = actor.JobTaos
+	default:
+		return
+	}
+	player.RecalculateAbility()
+}
+
 func (se *ScriptEngine) doGive(params []string, ctx *Context) {
 	if ctx == nil || len(params) < 1 {
+		return
+	}
+
+	if ctx.TargetHero != nil && !strings.EqualFold(params[0], "GOLD") {
+		count := 1
+		if len(params) > 1 {
+			if v, err := strconv.Atoi(params[1]); err == nil && v > 0 {
+				count = v
+			}
+		}
+		for i := 0; i < count && len(ctx.TargetHero.Bag) < protocol.MAXHEROBAGITEM; i++ {
+			attr := item.FindItem(params[0])
+			if attr == nil {
+				continue
+			}
+			userItem := item.NewUserItem(attr.Index)
+			if userItem == nil {
+				continue
+			}
+			userItem.MakeIndex = nextMakeIndex()
+			ctx.TargetHero.Bag = append(ctx.TargetHero.Bag, actor.ToActorItem(userItem))
+		}
+		if actor.OnHeroRecordChanged != nil && ctx.Player != nil {
+			actor.OnHeroRecordChanged(ctx.Player)
+		}
 		return
 	}
 
@@ -1076,6 +1484,36 @@ func (se *ScriptEngine) doGive(params []string, ctx *Context) {
 
 func (se *ScriptEngine) doTake(params []string, ctx *Context) {
 	if ctx == nil || ctx.Player == nil || len(params) < 1 {
+		return
+	}
+
+	if ctx.TargetHero != nil && !strings.EqualFold(params[0], "GOLD") {
+		count := 1
+		if len(params) > 1 {
+			if v, err := strconv.Atoi(params[1]); err == nil && v > 0 {
+				count = v
+			}
+		}
+		for i := 0; i < count; i++ {
+			idx := -1
+			for j, it := range ctx.TargetHero.Bag {
+				if it == nil {
+					continue
+				}
+				attr := item.GetItemByIndex(int(it.Index))
+				if attr != nil && strings.EqualFold(attr.Name, params[0]) {
+					idx = j
+					break
+				}
+			}
+			if idx < 0 {
+				break
+			}
+			ctx.TargetHero.Bag = append(ctx.TargetHero.Bag[:idx], ctx.TargetHero.Bag[idx+1:]...)
+		}
+		if actor.OnHeroRecordChanged != nil {
+			actor.OnHeroRecordChanged(ctx.Player)
+		}
 		return
 	}
 
@@ -1410,7 +1848,7 @@ func (se *ScriptEngine) doSaveGold(params []string, ctx *Context) {
 		return
 	}
 
-	storage := actor.DefaultStorageManager.CreateStorage(ctx.Player.ID)
+	storage := actor.DefaultStorageManager.CreateStorage(ctx.Player.CharID)
 	if storage == nil {
 		return
 	}
@@ -1430,7 +1868,7 @@ func (se *ScriptEngine) doGetGold(params []string, ctx *Context) {
 		return
 	}
 
-	storage := actor.DefaultStorageManager.GetStorage(ctx.Player.ID)
+	storage := actor.DefaultStorageManager.GetStorage(ctx.Player.CharID)
 	if storage == nil || !storage.RemoveGold(int32(amount)) {
 		return
 	}
@@ -1445,7 +1883,7 @@ func (se *ScriptEngine) doViewGold(ctx *Context) {
 	}
 
 	gold := int32(0)
-	if storage := actor.DefaultStorageManager.GetStorage(ctx.Player.ID); storage != nil {
+	if storage := actor.DefaultStorageManager.GetStorage(ctx.Player.CharID); storage != nil {
 		gold = storage.GetGold()
 	}
 

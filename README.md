@@ -1388,6 +1388,16 @@ mklink /J D:\code\mir2-go\maps "G:\...\Mir200\Map"
 - **持久化**：英雄名称、职业、性别、等级、经验、血量/魔法、位置、背包、装备、魔法列表纳入角色快照；断线时英雄转为离线记录
 - **e2e**：英雄脚本创建、上线、下线、再次上线复用记录
 
+## NPC 脚本引擎补全 (2026-12-31)
+
+- **条件缺省比较符**：`CHECKGOLD/CHECKLEVEL/CHECKGAMEPOINT/CHECKPKPOINT/CHECKBANK <值>` 按 `>=` 解析（原实现要求显式操作符，真实脚本大量使用缺省形式）
+- **`#ELSESAY`**：解析为 ELSE+SAY 分支，条件不成立时正确显示 else 对话
+- **`HERO.` 前缀**：`HERO.ADDSKILL`/`HERO.GIVE`/`HERO.CHANGELEVEL`/`HERO.HUMANHP`/`HERO.HUMANMP`/`HERO.CHECKJOB`，真实 `Hero-3.txt` 可完整执行
+- **新增动作**：`SENDCOLORMSG`、`CHANGEJOB`、`EXCHANGEMAP`、`GOHOME`、`ADDBATCH`/`BATCHMOVE`/`BATCHDELAY`、`HEROLOGOUT`
+- **新增条件**：`DAYTIME`、`DAYOFWEEK`、`ISADMIN`
+- **仓库脚本**：`SAVEGOLD`/`GETGOLD`/`VIEWGOLD`/`CHECKBANK` 改用角色 `CharID`
+- 新增脚本回归测试覆盖上述分支
+
 ## 许可证
 
 MIT License - 详见 [LICENSE](LICENSE) 文件

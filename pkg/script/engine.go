@@ -176,6 +176,10 @@ var scriptCommands = map[string]bool{
 	"ROBOT_AUTORUN": true, "AUTORUN": true,
 	"MESSAGEBOX": true, "GAMEPOINT": true, "CHECKGAMEPOINT": true,
 	"CHECKONLINE": true, "CHECKMAPNAME": true,
+	"SENDCOLORMSG": true, "CHANGEJOB": true, "EXCHANGEMAP": true, "HEROLOGOUT": true, "ADDSKILL": true,
+	"ADDBATCH": true, "BATCHMOVE": true, "BATCHDELAY": true,
+	"DAYTIME": true, "DAYOFWEEK": true, "ISADMIN": true,
+	"GOHOME": true,
 }
 
 func isScriptCommand(line string) bool {
@@ -183,7 +187,11 @@ func isScriptCommand(line string) bool {
 	if len(fields) == 0 {
 		return false
 	}
-	return scriptCommands[strings.ToUpper(fields[0])]
+	first := strings.ToUpper(fields[0])
+	if strings.HasPrefix(first, "HERO.") {
+		return true
+	}
+	return scriptCommands[first]
 }
 
 func (se *ScriptEngine) LoadScript(filename string) (*Script, error) {
@@ -242,6 +250,29 @@ func (se *ScriptEngine) ParseScript(filename, content string) (*Script, error) {
 				i++
 			}
 			script.Lines = append(script.Lines, ScriptLine{LineNum: i, Command: "SAY", Params: params})
+			continue
+		}
+
+		if strings.HasPrefix(strings.ToUpper(line), "#ELSESAY") {
+			text := strings.TrimSpace(line[len("#ELSESAY"):])
+			params := make([]string, 0, 4)
+			if text != "" {
+				params = append(params, strings.TrimRight(text, "\\"))
+			}
+			for i+1 < len(lines) {
+				next := strings.TrimSpace(lines[i+1])
+				if next == "" || strings.HasPrefix(next, "#") || strings.HasPrefix(next, "@") ||
+					strings.HasPrefix(next, "[") || strings.HasPrefix(next, ";") ||
+					isScriptCommand(next) {
+					break
+				}
+				params = append(params, strings.TrimRight(next, "\\"))
+				i++
+			}
+			script.Lines = append(script.Lines,
+				ScriptLine{LineNum: i, Command: "ELSE"},
+				ScriptLine{LineNum: i, Command: "SAY", Params: params},
+			)
 			continue
 		}
 
@@ -414,6 +445,10 @@ func (se *ScriptEngine) parseParams(params string) []string {
 
 // splitTargetPrefix 解析 `S0.GIVE` 形式的目标前缀。
 func splitTargetPrefix(token string) (target, rest string, ok bool) {
+	upper := strings.ToUpper(token)
+	if strings.HasPrefix(upper, "HERO.") {
+		return "HERO", token[5:], true
+	}
 	if len(token) < 4 || (token[0] != 'S' && token[0] != 's') {
 		return "", token, false
 	}
@@ -870,10 +905,6 @@ func (se *ScriptEngine) doSetPK(pkPoint int) bool {
 }
 
 func (se *ScriptEngine) doSetSkill(skillName string, level int) bool {
-	return true
-}
-
-func (se *ScriptEngine) doAddSkill(skillName string) bool {
 	return true
 }
 

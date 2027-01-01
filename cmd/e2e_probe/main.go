@@ -524,16 +524,24 @@ func runCombatTests(c *client, state *loginState) {
 	fmt.Println("--- monster combat ---")
 
 	killed := false
+	gainedExp := false
 	for dir := 0; dir < 8 && !killed; dir++ {
 		c.send(protocol.CM_TURN, makeLong(state.x, state.y), 0, uint16(dir), 0, "")
 		c.collect(500 * time.Millisecond)
 		c.send(protocol.CM_SAY, 0, 0, 0, 0, "@MOB BugBat")
 		c.send(protocol.CM_HIT, makeLong(state.x, state.y), 0, uint16(dir), 0, "")
-		if findPacket(c.collect(1800*time.Millisecond), protocol.SM_DEATH) != nil {
+		pkts := c.collect(1800 * time.Millisecond)
+		if findPacket(pkts, protocol.SM_DEATH) != nil {
 			killed = true
+			if findPacket(pkts, protocol.SM_WINEXP) != nil {
+				gainedExp = true
+			} else if findPacket(c.collect(1000*time.Millisecond), protocol.SM_WINEXP) != nil {
+				gainedExp = true
+			}
 		}
 	}
 	check(killed, "CM_HIT killed spawned monster and broadcast SM_DEATH")
+	check(gainedExp, "killing monster sent SM_WINEXP")
 }
 
 func runGuildTests(account string, first *loginState) {

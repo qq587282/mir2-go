@@ -846,6 +846,12 @@ var OnHorseChanged func(player *Player, on bool)
 // OnMapMove 由服务端注入，用于脚本 MAPMOVE 的真实换地图与客户端同步。
 var OnMapMove func(player *Player, mapName string, x, y int)
 
+// OnExchangeMap 由服务端注入，用于脚本 EXCHANGEMAP 随机传送到目标地图。
+var OnExchangeMap func(player *Player, mapName string)
+
+// OnGoHome 由服务端注入，用于脚本 GOHOME 回城。
+var OnGoHome func(player *Player)
+
 // OnPlayerScatter 由服务端注入，用于触发 @ScatterBagItems（死亡散落背包）。
 var OnPlayerScatter func(killer, dead *Player, itemName, mapName string, x, y int)
 

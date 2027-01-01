@@ -920,7 +920,17 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
 - 断线时英雄转离线并保存；e2e 验证创建、上线、下线、再次上线
 - 寄售卖家取出金币 e2e
 
-## 55. 后续任务（按优先级）
+## 55. NPC 脚本引擎补全（已完成）
+
+- 条件单参数默认 `>=`：CHECKGOLD/CHECKLEVEL/CHECKGAMEPOINT/CHECKPKPOINT/CHECKBANK
+- `#ELSESAY` 正确解析为 ELSE+SAY
+- `HERO.` 目标前缀：ADDSKILL/GIVE/CHANGELEVEL/HUMANHP/HUMANMP/CHECKJOB
+- 动作 SENDCOLORMSG/CHANGEJOB/EXCHANGEMAP/GOHOME/ADDBATCH/BATCHMOVE/BATCHDELAY/HEROLOGOUT
+- 条件 DAYTIME/DAYOFWEEK/ISADMIN
+- 仓库脚本统一 CharID
+- 新增脚本回归测试
+
+## 56. 后续任务（按优先级）
 
 ### P0 协议与基础数据
 

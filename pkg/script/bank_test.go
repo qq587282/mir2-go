@@ -32,11 +32,11 @@ GETGOLD 100
 		t.Fatalf("expected 700 gold after deposit, got %d", player.Gold)
 	}
 
-	storage := actor.DefaultStorageManager.GetStorage(player.ID)
+	storage := actor.DefaultStorageManager.GetStorage(player.CharID)
 	if storage == nil || storage.GetGold() != 300 {
 		t.Fatalf("expected 300 in storage, got %+v", storage)
 	}
-	t.Cleanup(func() { actor.DefaultStorageManager.DeleteStorage(player.ID) })
+	t.Cleanup(func() { actor.DefaultStorageManager.DeleteStorage(player.CharID) })
 
 	get, err := se.ParseScript("get.txt", getScript)
 	if err != nil {
@@ -78,7 +78,7 @@ SAVEGOLD abc
 	if player.Gold != 100 {
 		t.Fatalf("gold should be unchanged, got %d", player.Gold)
 	}
-	if storage := actor.DefaultStorageManager.GetStorage(player.ID); storage != nil && storage.GetGold() != 0 {
+	if storage := actor.DefaultStorageManager.GetStorage(player.CharID); storage != nil && storage.GetGold() != 0 {
 		t.Fatalf("storage should be empty, got %d", storage.GetGold())
 	}
 }
@@ -116,9 +116,9 @@ VIEWGOLD
 	}
 
 	player := actor.NewPlayer(7704, "viewer")
-	storage := actor.DefaultStorageManager.CreateStorage(player.ID)
+	storage := actor.DefaultStorageManager.CreateStorage(player.CharID)
 	storage.AddGold(456)
-	t.Cleanup(func() { actor.DefaultStorageManager.DeleteStorage(player.ID) })
+	t.Cleanup(func() { actor.DefaultStorageManager.DeleteStorage(player.CharID) })
 
 	ctx := NewContext(player)
 	if err := se.RunScript(script, ctx); err != nil {

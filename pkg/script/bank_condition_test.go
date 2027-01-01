@@ -22,9 +22,9 @@ SAY 仓库没钱
 	}
 
 	player := actor.NewPlayer(7801, "banker")
-	storage := actor.DefaultStorageManager.CreateStorage(player.ID)
+	storage := actor.DefaultStorageManager.CreateStorage(player.CharID)
 	storage.AddGold(600)
-	t.Cleanup(func() { actor.DefaultStorageManager.DeleteStorage(player.ID) })
+	t.Cleanup(func() { actor.DefaultStorageManager.DeleteStorage(player.CharID) })
 
 	ctx := NewContext(player)
 	if err := se.RunScript(script, ctx); err != nil {
