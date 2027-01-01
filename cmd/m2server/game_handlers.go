@@ -1376,7 +1376,25 @@ func handleOpenDoor(sess *network.GateSession, sd *SessionData, param, tag uint1
 		}
 
 		defense.OpenDoor()
-		sendMessage(sess, protocol.SM_OPENDOOR_OK, param, tag, 0, 0)
+		if m := getMap(player.MapName); m != nil {
+			m.OpenDoor(x, y)
+		}
+		msg := &protocol.TDefaultMessage{
+			Ident: protocol.SM_OPENDOOR_OK,
+			Param: param,
+			Tag:   tag,
+		}
+		broadcastToMap(player.MapName, x, y, 12, msg.Pack())
+		return
+	}
+
+	if m := getMap(player.MapName); m != nil && m.OpenDoor(x, y) {
+		msg := &protocol.TDefaultMessage{
+			Ident: protocol.SM_OPENDOOR_OK,
+			Param: param,
+			Tag:   tag,
+		}
+		broadcastToMap(player.MapName, x, y, 12, msg.Pack())
 		return
 	}
 

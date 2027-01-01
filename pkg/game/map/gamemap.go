@@ -48,19 +48,20 @@ type MapObject interface {
 }
 
 type GameMap struct {
-	Header   TMapHeader
-	MapName  string
-	FileName string
-	Width    int
-	Height   int
-	Cells    [][]TMapCellInfo
-	Objects  sync.RWMutex
-	Players  map[int32]MapObject
-	NPCs     map[int32]MapObject
-	Monsters map[int32]MapObject
-	Heroes   map[int32]MapObject
-	Events   map[int32]MapObject
-	Gates    map[uint32]*MapGate
+	Header    TMapHeader
+	MapName   string
+	FileName  string
+	Width     int
+	Height    int
+	Cells     [][]TMapCellInfo
+	Objects   sync.RWMutex
+	Players   map[int32]MapObject
+	NPCs      map[int32]MapObject
+	Monsters  map[int32]MapObject
+	Heroes    map[int32]MapObject
+	Events    map[int32]MapObject
+	Gates     map[uint32]*MapGate
+	openDoors map[byte]bool
 
 	SAFE           bool
 	DARK           bool
@@ -79,14 +80,15 @@ type GameMap struct {
 
 func NewGameMap(name, filename string) *GameMap {
 	return &GameMap{
-		MapName:  name,
-		FileName: filename,
-		Players:  make(map[int32]MapObject),
-		NPCs:     make(map[int32]MapObject),
-		Monsters: make(map[int32]MapObject),
-		Heroes:   make(map[int32]MapObject),
-		Events:   make(map[int32]MapObject),
-		Gates:    make(map[uint32]*MapGate),
+		MapName:   name,
+		FileName:  filename,
+		Players:   make(map[int32]MapObject),
+		NPCs:      make(map[int32]MapObject),
+		Monsters:  make(map[int32]MapObject),
+		Heroes:    make(map[int32]MapObject),
+		Events:    make(map[int32]MapObject),
+		Gates:     make(map[uint32]*MapGate),
+		openDoors: make(map[byte]bool),
 	}
 }
 
@@ -178,7 +180,31 @@ func (m *GameMap) CanWalk(x, y int) bool {
 	if x < 0 || x >= m.Width || y < 0 || y >= m.Height {
 		return false
 	}
-	return m.Cells[x][y].Flag == 0
+	cell := &m.Cells[x][y]
+	if cell.Info.DoorIndex&0x80 != 0 && !m.openDoors[cell.Info.DoorIndex&0x7F] {
+		return false
+	}
+	return cell.Flag == 0
+}
+
+func (m *GameMap) OpenDoor(x, y int) bool {
+	if x < 0 || x >= m.Width || y < 0 || y >= m.Height {
+		return false
+	}
+	index := m.Cells[x][y].Info.DoorIndex & 0x7F
+	if m.Cells[x][y].Info.DoorIndex&0x80 == 0 {
+		return false
+	}
+	m.openDoors[index] = true
+	return true
+}
+
+func (m *GameMap) IsDoorOpen(x, y int) bool {
+	if x < 0 || x >= m.Width || y < 0 || y >= m.Height {
+		return false
+	}
+	index := m.Cells[x][y].Info.DoorIndex & 0x7F
+	return m.openDoors[index]
 }
 
 func (m *GameMap) CanFly(x, y int) bool {

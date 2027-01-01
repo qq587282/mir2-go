@@ -36,6 +36,30 @@ func TestGameMapGate(t *testing.T) {
 	}
 }
 
+func TestGameMapDoor(t *testing.T) {
+	m := NewGameMap("0", "")
+	m.Width, m.Height = 20, 20
+	m.Cells = make([][]TMapCellInfo, 20)
+	for i := range m.Cells {
+		m.Cells[i] = make([]TMapCellInfo, 20)
+	}
+	m.Cells[10][10].Info.DoorIndex = 0x80 | 5
+	m.Cells[11][10].Info.DoorIndex = 0x80 | 5
+
+	if m.CanWalk(10, 10) {
+		t.Fatal("closed door should block walking")
+	}
+	if !m.OpenDoor(10, 10) {
+		t.Fatal("OpenDoor failed")
+	}
+	if !m.CanWalk(10, 10) || !m.CanWalk(11, 10) {
+		t.Fatal("open door should allow walking")
+	}
+	if !m.IsDoorOpen(11, 10) {
+		t.Fatal("door state should be shared by index")
+	}
+}
+
 func TestParseMapInfoLine(t *testing.T) {
 	line := `[0] 比奇城|0 0 SAFE EXPRATE(200) SNOW(3) FOG(16777215) OPENSTORE DUEL NORECALLHERO`
 
