@@ -903,7 +903,7 @@ func handleNewChar(sess *network.GateSession, sd *SessionData, body []byte) {
 	}
 
 	name, job, gender, hair, ok := parseNewCharBody(body)
-	if !ok || name == "" || isChrNameDenied(name) {
+	if !ok || name == "" || isChrNameDenied(name) || len([]byte(name)) > 14 || job > 2 || gender > 1 {
 		sendMessage(sess, protocol.SM_NEWCHR_FAIL, 0, 0, 0, 0)
 		return
 	}
@@ -931,6 +931,10 @@ func handleNewChar(sess *network.GateSession, sd *SessionData, body []byte) {
 	if database != nil {
 		acc := ensureAccount(sd.Account)
 		if acc == nil {
+			sendMessage(sess, protocol.SM_NEWCHR_FAIL, 0, 0, 0, 0)
+			return
+		}
+		if chars, err := database.GetCharactersByAccount(acc.AccountID); err == nil && len(chars) >= 5 {
 			sendMessage(sess, protocol.SM_NEWCHR_FAIL, 0, 0, 0, 0)
 			return
 		}
