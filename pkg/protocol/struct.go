@@ -118,12 +118,13 @@ type TCharDesc struct {
 }
 
 func (c *TCharDesc) Pack() []byte {
-	buf := make([]byte, 20)
+	buf := make([]byte, 24)
 	binary.LittleEndian.PutUint32(buf[0:4], uint32(c.Feature))
 	binary.LittleEndian.PutUint32(buf[4:8], uint32(c.Status))
 	binary.LittleEndian.PutUint32(buf[8:12], uint32(c.Level))
 	binary.LittleEndian.PutUint32(buf[12:16], uint32(c.HP))
 	binary.LittleEndian.PutUint32(buf[16:20], uint32(c.MaxHP))
+	binary.LittleEndian.PutUint32(buf[20:24], uint32(c.AddStatus))
 	return buf
 }
 
