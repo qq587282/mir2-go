@@ -197,6 +197,17 @@ func main() {
 	saveDuelData()
 	saveCastle()
 	saveAllGuilds()
+	SessionsLock.RLock()
+	onlinePlayers := make([]*actor.Player, 0, len(Sessions))
+	for _, sd := range Sessions {
+		if sd != nil && sd.Player != nil {
+			onlinePlayers = append(onlinePlayers, sd.Player)
+		}
+	}
+	SessionsLock.RUnlock()
+	for _, player := range onlinePlayers {
+		savePlayerData(player)
+	}
 	if database != nil {
 		database.Close()
 	}
