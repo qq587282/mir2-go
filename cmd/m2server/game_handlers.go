@@ -266,6 +266,10 @@ func processGameTick() {
 	}
 
 	if worldTick%10 == 0 {
+		processMapDoors()
+	}
+
+	if worldTick%10 == 0 {
 		processRobots(time.Now())
 	}
 
@@ -1760,5 +1764,23 @@ func handleSay(sess *network.GateSession, sd *SessionData, msg string) {
 		handleWhisper(sess, sd.Player, text[1:])
 	default:
 		broadcastHear(sd.Player, text)
+	}
+}
+
+func processMapDoors() {
+	now := time.Now()
+	for _, m := range MapMgr.GetAllMaps() {
+		for _, change := range m.ProcessDoors(now) {
+			if len(change.Cells) == 0 {
+				continue
+			}
+			x, y := change.Cells[0][0], change.Cells[0][1]
+			msg := &protocol.TDefaultMessage{
+				Ident: protocol.SM_CLOSEDOOR,
+				Param: uint16(x),
+				Tag:   uint16(y),
+			}
+			broadcastToMap(m.MapName, x, y, 12, msg.Pack())
+		}
 	}
 }

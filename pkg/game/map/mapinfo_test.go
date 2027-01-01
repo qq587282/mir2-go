@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestParseMapRoute(t *testing.T) {
@@ -57,6 +58,13 @@ func TestGameMapDoor(t *testing.T) {
 	}
 	if !m.IsDoorOpen(11, 10) {
 		t.Fatal("door state should be shared by index")
+	}
+	changes := m.ProcessDoors(time.Now().Add(9 * time.Second))
+	if len(changes) != 1 {
+		t.Fatalf("expected one door change, got %d", len(changes))
+	}
+	if m.CanWalk(10, 10) {
+		t.Fatal("door should close after timeout")
 	}
 }
 

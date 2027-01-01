@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 )
 
 type TMapHeader struct {
@@ -40,6 +41,16 @@ type MapGate struct {
 	TargetX, TargetY int
 }
 
+type doorState struct {
+	Expiry time.Time
+	Cells  [][2]int
+}
+
+type DoorChange struct {
+	Index byte
+	Cells [][2]int
+}
+
 type MapObject interface {
 	GetID() int32
 	GetX() int
@@ -61,7 +72,8 @@ type GameMap struct {
 	Heroes    map[int32]MapObject
 	Events    map[int32]MapObject
 	Gates     map[uint32]*MapGate
-	openDoors map[byte]bool
+	openDoors map[byte]doorState
+	doorMutex sync.RWMutex
 
 	SAFE           bool
 	DARK           bool
@@ -88,7 +100,7 @@ func NewGameMap(name, filename string) *GameMap {
 		Heroes:    make(map[int32]MapObject),
 		Events:    make(map[int32]MapObject),
 		Gates:     make(map[uint32]*MapGate),
-		openDoors: make(map[byte]bool),
+		openDoors: make(map[byte]doorState),
 	}
 }
 
@@ -181,8 +193,13 @@ func (m *GameMap) CanWalk(x, y int) bool {
 		return false
 	}
 	cell := &m.Cells[x][y]
-	if cell.Info.DoorIndex&0x80 != 0 && !m.openDoors[cell.Info.DoorIndex&0x7F] {
-		return false
+	if cell.Info.DoorIndex&0x80 != 0 {
+		m.doorMutex.RLock()
+		_, open := m.openDoors[cell.Info.DoorIndex&0x7F]
+		m.doorMutex.RUnlock()
+		if !open {
+			return false
+		}
 	}
 	return cell.Flag == 0
 }
@@ -195,7 +212,22 @@ func (m *GameMap) OpenDoor(x, y int) bool {
 	if m.Cells[x][y].Info.DoorIndex&0x80 == 0 {
 		return false
 	}
-	m.openDoors[index] = true
+
+	cells := make([][2]int, 0, 8)
+	for dx := -10; dx <= 10; dx++ {
+		for dy := -10; dy <= 10; dy++ {
+			cx, cy := x+dx, y+dy
+			if cx < 0 || cx >= m.Width || cy < 0 || cy >= m.Height {
+				continue
+			}
+			if m.Cells[cx][cy].Info.DoorIndex&0x7F == index && m.Cells[cx][cy].Info.DoorIndex&0x80 != 0 {
+				cells = append(cells, [2]int{cx, cy})
+			}
+		}
+	}
+	m.doorMutex.Lock()
+	m.openDoors[index] = doorState{Expiry: time.Now().Add(8 * time.Second), Cells: cells}
+	m.doorMutex.Unlock()
 	return true
 }
 
@@ -204,7 +236,26 @@ func (m *GameMap) IsDoorOpen(x, y int) bool {
 		return false
 	}
 	index := m.Cells[x][y].Info.DoorIndex & 0x7F
-	return m.openDoors[index]
+	m.doorMutex.RLock()
+	_, open := m.openDoors[index]
+	m.doorMutex.RUnlock()
+	return open
+}
+
+// ProcessDoors 关闭超时门并返回变化的格子。
+func (m *GameMap) ProcessDoors(now time.Time) []DoorChange {
+	m.doorMutex.Lock()
+	defer m.doorMutex.Unlock()
+
+	var changes []DoorChange
+	for index, state := range m.openDoors {
+		if now.Before(state.Expiry) {
+			continue
+		}
+		changes = append(changes, DoorChange{Index: index, Cells: state.Cells})
+		delete(m.openDoors, index)
+	}
+	return changes
 }
 
 func (m *GameMap) CanFly(x, y int) bool {
