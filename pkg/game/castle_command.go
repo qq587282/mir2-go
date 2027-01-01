@@ -44,6 +44,60 @@ func registerCastleCommands() {
 		Description: "Show castle owner, war state and tax: @CASTLEINFO",
 		Handler:     cmdCastleInfo,
 	})
+
+	DefaultCommandManager.Register(&GameCommand{
+		Name:        "CHANGESABUKLORD",
+		Permission:  PermAdmin,
+		MinPerm:     10,
+		MaxPerm:     10,
+		Description: "Change castle owner: @CHANGESABUKLORD <castle> <guild>",
+		Handler:     cmdChangeSabukLord,
+	})
+}
+
+func updateCastleMembers(oldGuild, newGuild *guild.TGuild) {
+	apply := func(g *guild.TGuild, castleType byte) {
+		if g == nil {
+			return
+		}
+		for _, p := range actor.GetPlayerManager().GetAllPlayers() {
+			if p == nil || p.GuildID != g.ID {
+				continue
+			}
+			ct := castleType
+			if g == newGuild && p.GuildRank == 1 {
+				ct = 1
+			}
+			p.CastleType = ct
+			if actor.SendUserCastle != nil {
+				actor.SendUserCastle(p, ct)
+			}
+		}
+	}
+	apply(oldGuild, 0)
+	apply(newGuild, 2)
+}
+
+func cmdChangeSabukLord(player *actor.Player, params []string) bool {
+	if len(params) < 2 {
+		player.SendMessage("用法: @CHANGESABUKLORD <城堡名> <公会名>")
+		return false
+	}
+	castle := GetCastleByName(params[0])
+	if castle == nil {
+		player.SendMessage("城堡不存在: " + params[0])
+		return false
+	}
+	g := guild.DefaultGuildManager.GetGuildByName(params[1])
+	if g == nil {
+		player.SendMessage("公会不存在: " + params[1])
+		return false
+	}
+	old := castle.GetOwnerGuild()
+	castle.SetOwner(g)
+	updateCastleMembers(old, g)
+	player.SendMessage(fmt.Sprintf("%s 会长已变更为 %s", castle.CastleName, g.Name))
+	return true
 }
 
 func castleArgument(params []string) *TCastle {

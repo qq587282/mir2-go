@@ -131,3 +131,36 @@ func TestCastleProcessWithRegistration(t *testing.T) {
 		t.Fatalf("war should start, got %d", castle.State)
 	}
 }
+
+func TestChangeSabukLordCommand(t *testing.T) {
+	DefaultCastleManager.Initialize()
+	castle := GetCastle(0)
+	if castle == nil {
+		t.Fatal("castle not initialized")
+	}
+
+	g := guild.DefaultGuildManager.CreateGuild("leader", "SabukLords")
+	if g == nil {
+		t.Fatal("failed to create guild")
+	}
+	t.Cleanup(func() {
+		castle.SetOwner(nil)
+		guild.DefaultGuildManager.CancelGuild(g.ID)
+	})
+
+	player := actor.NewPlayer(9101, "leader")
+	player.GuildID = g.ID
+	player.GuildRank = int(guild.GUILDRANK_LEADER)
+	actor.GetPlayerManager().AddPlayer(player)
+	t.Cleanup(func() { actor.GetPlayerManager().DelPlayer(player.ID) })
+
+	if !cmdChangeSabukLord(player, []string{castle.CastleName, g.Name}) {
+		t.Fatal("command failed")
+	}
+	if owner := castle.GetOwnerGuild(); owner == nil || owner.ID != g.ID {
+		t.Fatalf("unexpected castle owner: %+v", owner)
+	}
+	if player.CastleType != 1 {
+		t.Fatalf("leader castle type = %d, want 1", player.CastleType)
+	}
+}

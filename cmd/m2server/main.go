@@ -141,6 +141,11 @@ func main() {
 			sendGoldChanged(sess, gold)
 		}
 	}
+	actor.SendUserCastle = func(player *actor.Player, castleType byte) {
+		if sess := findSession(player); sess != nil {
+			sendUserCastle(sess, castleType)
+		}
+	}
 	actor.OnHeroRecordChanged = func(player *actor.Player) {
 		savePlayerData(player)
 	}
@@ -1213,6 +1218,7 @@ func startPlayerSession(sess *network.GateSession, sd *SessionData, char *db.Cha
 	sess.Send(network.EncodePacket(newMapData))
 
 	sendCharBaseInfo(sess, player)
+	sendUserCastle(sess, player.CastleType)
 	sendServerVersion(sess)
 	sendSubAbility(sess, player)
 	sendUseItems(sess, player)
@@ -1836,6 +1842,7 @@ func handleBuildGuild(sess *network.GateSession, sd *SessionData, sel string) {
 	sendGoldChanged(sess, player.Gold)
 	sendMessage(sess, protocol.SM_BUILDGUILD_OK, 0, 0, 0, g.ID)
 	sendChangeGuildName(sess, player, g)
+	sendUserCastle(sess, player.CastleType)
 	saveAllGuilds()
 
 	logger.Info("Guild created", zap.String("guild", g.Name), zap.String("leader", player.Name))
@@ -2757,6 +2764,17 @@ func sendGoldChanged(sess *network.GateSession, gold int32) {
 	}
 	sendMessage(sess, protocol.SM_GOLDCHANGED,
 		uint16(uint32(gameGold)&0xFFFF), uint16((uint32(gameGold)>>16)&0xFFFF), 0, gold)
+}
+
+func sendUserCastle(sess *network.GateSession, castleType byte) {
+	if sess == nil {
+		return
+	}
+	msg := &protocol.TDefaultMessage{
+		Ident: protocol.SM_USERCASTLE,
+		Param: uint16(castleType),
+	}
+	sess.Send(network.EncodePacket(msg.Pack()))
 }
 
 func sendUseItems(sess *network.GateSession, player *actor.Player) {

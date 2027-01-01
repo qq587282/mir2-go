@@ -660,6 +660,11 @@ func runGuildTests(account string, first *loginState) {
 	third.client.send(protocol.CM_SAY, 0, 0, 0, 0, "@STOPCASTLE")
 	third.client.collect(1500 * time.Millisecond)
 
+	third.client.send(protocol.CM_SAY, 0, 0, 0, 0, "@CHANGESABUKLORD SabukWall "+guildName)
+	pkts = third.client.collect(1800 * time.Millisecond)
+	castlePkt := findPacket(pkts, protocol.SM_USERCASTLE)
+	check(castlePkt != nil && castlePkt.param == 1, "castle owner badge set to leader")
+
 	allyChar := fmt.Sprintf("Aly%05d", time.Now().UnixNano()%100000)
 	allyState, err := fullLogin(account, allyChar)
 	if err != nil {

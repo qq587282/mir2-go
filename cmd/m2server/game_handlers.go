@@ -1589,6 +1589,7 @@ func handleGuildAddMember(sess *network.GateSession, sd *SessionData, body []byt
 	sendMessage(sess, protocol.SM_GUILDADDMEMBER_OK, 0, 0, 0, 0)
 	if ps := findSession(target); ps != nil {
 		sendSystemMessage(ps, "你已加入行会: "+g.Name)
+		sendUserCastle(ps, target.CastleType)
 	}
 }
 
@@ -1639,6 +1640,7 @@ func handleGuildDelMember(sess *network.GateSession, sd *SessionData, body []byt
 		target.CastleType = 0
 		if ps := findSession(target); ps != nil {
 			sendSystemMessage(ps, "你已被逐出行会: "+g.Name)
+			sendUserCastle(ps, target.CastleType)
 		}
 	}
 

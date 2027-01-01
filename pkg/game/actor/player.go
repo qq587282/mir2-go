@@ -833,6 +833,9 @@ var SendMessageToPlayer func(player *Player, msg string)
 // SendGoldChanged 由服务端注入，用于 `@AddGold` 等命令同步金币变化。
 var SendGoldChanged func(player *Player, gold int32)
 
+// SendUserCastle 由服务端注入，用于同步沙巴克徽记。
+var SendUserCastle func(player *Player, castleType byte)
+
 // OnPlayerLevelUp 由服务端注入，用于触发升级脚本（QFunction @PlayLevelUp）。
 var OnPlayerLevelUp func(player *Player)
 

@@ -918,6 +918,7 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
 - 行会数据从数据库加载、创建/变更后保存、关闭时保存
 - 新增 GM `@AddGold` 与金币变化回调
 - e2e 覆盖行会创建、名称同步、面板、成员加入、攻城登记/开始/停止、行会结盟
+- GM `@CHANGESABUKLORD` 变更沙巴克所有者并同步成员 `SM_USERCASTLE`
 
 ## 54. 英雄系统补全（已完成）
 
