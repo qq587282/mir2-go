@@ -40,6 +40,13 @@ func newPersistPlayer(t *testing.T) *actor.Player {
 
 	p.MagicList = append(p.MagicList, &protocol.THumMagic{MagIdx: 1, Level: 3, Key: 7})
 
+	p.QuestFlag[1] = 9
+	p.QuestFlags = map[int32]int32{42: 7}
+	p.HorseType = 3
+	p.BonusAbil.DC = 11
+	p.BonusAbil.HP = 22
+	p.BunusPoint = 5
+
 	storage := actor.DefaultStorageManager.CreateStorage(p.ID)
 	stored := item.NewUserItem(40)
 	stored.MakeIndex = 503
@@ -86,6 +93,15 @@ func TestPlayerSnapshotRoundTrip(t *testing.T) {
 	}
 	if dst.HP != 555 || dst.MP != 222 || dst.PKPoint != 30 || dst.Hair != 2 {
 		t.Fatalf("state not restored: hp=%d mp=%d pk=%d hair=%d", dst.HP, dst.MP, dst.PKPoint, dst.Hair)
+	}
+	if dst.QuestFlag[1] != 9 || dst.QuestFlags[42] != 7 {
+		t.Fatalf("quest flags not restored: %v %v", dst.QuestFlag, dst.QuestFlags)
+	}
+	if dst.HorseType != 3 {
+		t.Fatalf("horse type = %d, want 3", dst.HorseType)
+	}
+	if dst.BonusAbil.DC != 11 || dst.BonusAbil.HP != 22 || dst.BunusPoint != 5 {
+		t.Fatalf("bonus ability not restored: %+v point=%d", dst.BonusAbil, dst.BunusPoint)
 	}
 	if dst.MapName != "3" || dst.X != 120 || dst.Y != 240 || dst.Direction != 5 {
 		t.Fatalf("position not restored: %s %d %d %d", dst.MapName, dst.X, dst.Y, dst.Direction)

@@ -76,6 +76,17 @@ func main() {
 			}
 			fmt.Println("hero-only checks passed")
 			return
+		case "guild":
+			state, err := fullLogin(account, "GuildMain")
+			if err != nil {
+				fatal("guild-only login failed: %v", err)
+			}
+			runGuildTests(account, state)
+			if failed > 0 {
+				fatal("%d check(s) failed", failed)
+			}
+			fmt.Println("guild-only checks passed")
+			return
 		}
 	}
 
@@ -144,6 +155,10 @@ func main() {
 	pkts = second.client.collect(1400 * time.Millisecond)
 	storage := findPacket(pkts, protocol.SM_SAVEITEMLIST)
 	check(storage != nil && countEncodedChunks(storage.raw) > 0, "persisted storage items delivered after relogin")
+
+	second.client.send(protocol.CM_OPENGUILDDLG, 0, 0, 0, 0, "")
+	pkts = second.client.collect(1400 * time.Millisecond)
+	check(findPacket(pkts, protocol.SM_OPENGUILDDLG) != nil, "guild membership restored after relogin")
 
 	if failed > 0 {
 		fatal("%d check(s) failed", failed)
@@ -576,6 +591,53 @@ func runGuildTests(account string, first *loginState) {
 	first.client.send(protocol.CM_OPENGUILDDLG, 0, 0, 0, 0, "")
 	pkts = first.client.collect(1400 * time.Millisecond)
 	check(findPacket(pkts, protocol.SM_OPENGUILDDLG) != nil, "added member can open guild dialog")
+
+	third.client.send(protocol.CM_SAY, 0, 0, 0, 0, "@REGCASTLE SabukWall "+guildName)
+	pkts = third.client.collect(1800 * time.Millisecond)
+	regOK := false
+	var regMessages []string
+	for _, p := range pkts {
+		if p.ident == protocol.SM_SYSMESSAGE {
+			regMessages = append(regMessages, string(p.body))
+			if strings.Contains(string(p.body), "已登记") {
+				regOK = true
+			}
+		}
+	}
+	check(regOK, "guild registered for castle war (messages=%v)", regMessages)
+
+	third.client.send(protocol.CM_SAY, 0, 0, 0, 0, "@STARTCASTLE")
+	pkts = third.client.collect(1800 * time.Millisecond)
+	startOK := false
+	for _, p := range pkts {
+		if p.ident == protocol.SM_SYSMESSAGE && strings.Contains(string(p.body), "攻城战已强制开始") {
+			startOK = true
+		}
+	}
+	check(startOK, "castle war force-started")
+
+	third.client.send(protocol.CM_SAY, 0, 0, 0, 0, "@STOPCASTLE")
+	third.client.collect(1500 * time.Millisecond)
+
+	allyChar := fmt.Sprintf("Aly%05d", time.Now().UnixNano()%100000)
+	allyState, err := fullLogin(account, allyChar)
+	if err != nil {
+		check(false, "ally test client login failed: %v", err)
+		return
+	}
+	defer allyState.client.close()
+
+	allyState.client.send(protocol.CM_SAY, 0, 0, 0, 0, "@AddGold 1000000")
+	allyState.client.collect(1200 * time.Millisecond)
+	allyGuildName := fmt.Sprintf("A%05d", time.Now().UnixNano()%100000)
+	allyState.client.send(protocol.CM_MERCHANTDLGSELECT, noahNPCID, 0, 0, 0,
+		"@@buildguildnow\r"+allyGuildName)
+	pkts = allyState.client.collect(2000 * time.Millisecond)
+	check(findPacket(pkts, protocol.SM_BUILDGUILD_OK) != nil, "ally guild created")
+
+	third.client.send(protocol.CM_GUILDALLY, 0, 0, 0, 0, allyGuildName)
+	pkts = third.client.collect(1800 * time.Millisecond)
+	check(findPacket(pkts, protocol.SM_GUILDMAKEALLY_OK) != nil, "guild alliance formed")
 }
 
 func runMapGateTests(c *client, state *loginState) {

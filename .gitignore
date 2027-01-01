@@ -44,6 +44,9 @@ dist/
 *_err.txt
 *_out.txt
 test_out.txt
+Market_SellOff/
+Duel_DuelOff/
+GuildBase/
 
 # Text files (do not track)
 *.txt

@@ -48,30 +48,35 @@ type heroSnapshot struct {
 }
 
 type playerSnapshot struct {
-	Level       int32           `json:"level"`
-	Exp         uint32          `json:"exp"`
-	Gold        int32           `json:"gold"`
-	HP          int32           `json:"hp"`
-	MP          int32           `json:"mp"`
-	MapName     string          `json:"map_name"`
-	X           int             `json:"x"`
-	Y           int             `json:"y"`
-	Direction   byte            `json:"direction"`
-	PKPoint     int32           `json:"pk_point"`
-	Hair        byte            `json:"hair"`
-	Bag         []itemSnapshot  `json:"bag"`
-	UseItems    []itemSnapshot  `json:"use_items"`
-	Magics      []magicSnapshot `json:"magics"`
-	Storage     []itemSnapshot  `json:"storage"`
-	StorageGold int32           `json:"storage_gold"`
-	HeroName    string          `json:"hero_name"`
-	Hero        *heroSnapshot   `json:"hero"`
-	SpouseName  string          `json:"spouse_name"`
-	MarryCount  int             `json:"marry_count"`
-	Divorced    bool            `json:"divorced"`
-	GamePoint   int32           `json:"game_point"`
-	GameGold    int32           `json:"game_gold"`
-	CreditPoint int32           `json:"credit_point"`
+	Level       int32                  `json:"level"`
+	Exp         uint32                 `json:"exp"`
+	Gold        int32                  `json:"gold"`
+	HP          int32                  `json:"hp"`
+	MP          int32                  `json:"mp"`
+	MapName     string                 `json:"map_name"`
+	X           int                    `json:"x"`
+	Y           int                    `json:"y"`
+	Direction   byte                   `json:"direction"`
+	PKPoint     int32                  `json:"pk_point"`
+	Hair        byte                   `json:"hair"`
+	HorseType   byte                   `json:"horse_type"`
+	BonusAbil   protocol.TNakedAbility `json:"bonus_abil"`
+	BonusPoint  int32                  `json:"bonus_point"`
+	Bag         []itemSnapshot         `json:"bag"`
+	UseItems    []itemSnapshot         `json:"use_items"`
+	Magics      []magicSnapshot        `json:"magics"`
+	Storage     []itemSnapshot         `json:"storage"`
+	StorageGold int32                  `json:"storage_gold"`
+	QuestFlag   [16]byte               `json:"quest_flag"`
+	QuestFlags  map[int32]int32        `json:"quest_flags"`
+	HeroName    string                 `json:"hero_name"`
+	Hero        *heroSnapshot          `json:"hero"`
+	SpouseName  string                 `json:"spouse_name"`
+	MarryCount  int                    `json:"marry_count"`
+	Divorced    bool                   `json:"divorced"`
+	GamePoint   int32                  `json:"game_point"`
+	GameGold    int32                  `json:"game_gold"`
+	CreditPoint int32                  `json:"credit_point"`
 }
 
 func toItemSnapshot(it *actor.TItem) itemSnapshot {
@@ -126,6 +131,11 @@ func buildPlayerSnapshot(player *actor.Player) *playerSnapshot {
 		Direction:   player.Direction,
 		PKPoint:     player.PKPoint,
 		Hair:        player.Hair,
+		HorseType:   player.HorseType,
+		BonusAbil:   player.BonusAbil,
+		BonusPoint:  player.BunusPoint,
+		QuestFlag:   player.QuestFlag,
+		QuestFlags:  player.QuestFlags,
 		Bag:         make([]itemSnapshot, 0, len(player.BagItems)),
 		UseItems:    make([]itemSnapshot, 0, len(player.UseItems)),
 		Magics:      make([]magicSnapshot, 0, len(player.MagicList)),
@@ -233,6 +243,11 @@ func applyPlayerSnapshot(player *actor.Player, snap *playerSnapshot) {
 	player.HP = snap.HP
 	player.MP = snap.MP
 	player.PKPoint = snap.PKPoint
+	player.HorseType = snap.HorseType
+	player.BonusAbil = snap.BonusAbil
+	player.BunusPoint = snap.BonusPoint
+	player.QuestFlag = snap.QuestFlag
+	player.QuestFlags = snap.QuestFlags
 	player.SpouseName = snap.SpouseName
 	player.MarryCount = snap.MarryCount
 	player.Divorced = snap.Divorced

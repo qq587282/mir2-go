@@ -152,6 +152,21 @@ func (gm *TGuildManager) GetGuildByName(name string) *TGuild {
 	return gm.GuildsByName[name]
 }
 
+// FindMember 返回角色所在行会与成员信息。
+func (gm *TGuildManager) FindMember(name string) (*TGuild, *TGuildMember) {
+	gm.Mutex.RLock()
+	defer gm.Mutex.RUnlock()
+	for _, g := range gm.Guilds {
+		if g == nil || g.Members == nil {
+			continue
+		}
+		if m, ok := g.Members[name]; ok {
+			return g, m
+		}
+	}
+	return nil, nil
+}
+
 func (gm *TGuildManager) CancelGuild(guildID int32) bool {
 	gm.Mutex.Lock()
 	defer gm.Mutex.Unlock()

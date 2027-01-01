@@ -1137,6 +1137,10 @@ func startPlayerSession(sess *network.GateSession, sd *SessionData, char *db.Cha
 	player.MP = int32(char.MP)
 	player.Gold = char.Gold
 	player.Account = sd.Account
+	if g, member := guild.DefaultGuildManager.FindMember(player.Name); g != nil && member != nil {
+		player.GuildID = g.ID
+		player.GuildRank = int(member.Rank)
+	}
 	if isAdminAccount(sd.Account) {
 		player.Permission = 10
 		player.GameMaster = true
