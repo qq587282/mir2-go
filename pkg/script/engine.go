@@ -179,7 +179,7 @@ var scriptCommands = map[string]bool{
 	"SENDCOLORMSG": true, "CHANGEJOB": true, "EXCHANGEMAP": true, "HEROLOGOUT": true, "ADDSKILL": true,
 	"ADDBATCH": true, "BATCHMOVE": true, "BATCHDELAY": true,
 	"DAYTIME": true, "DAYOFWEEK": true, "ISADMIN": true,
-	"GOHOME": true,
+	"GOHOME": true, "CHECKDURAEVA": true,
 }
 
 func isScriptCommand(line string) bool {
