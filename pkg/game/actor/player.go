@@ -193,6 +193,7 @@ type Player struct {
 	QuestFlag  protocol.TQuestFlag
 	BonusAbil  protocol.TNakedAbility
 	BunusPoint int32
+	CastleType byte
 
 	CharStatus     int32
 	StatusTimeArr  [protocol.MAX_STATUS_ATTRIBUTE]uint32
@@ -366,13 +367,17 @@ func (p *Player) GetFeature() int32 {
 }
 
 func (p *Player) GetCharDesc() *protocol.TCharDesc {
+	addStatus := uint32(p.Job) | uint32(p.CastleType)<<8
+	if p.Store {
+		addStatus |= 1 << 16
+	}
 	return &protocol.TCharDesc{
 		Feature:   p.GetFeature(),
 		Status:    p.Status,
 		Level:     p.Level,
 		HP:        p.HP,
 		MaxHP:     p.MaxHP,
-		AddStatus: 0,
+		AddStatus: int32(addStatus),
 	}
 }
 

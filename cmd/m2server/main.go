@@ -18,6 +18,7 @@ import (
 
 	"github.com/mir2go/mir2/pkg/config"
 	"github.com/mir2go/mir2/pkg/db"
+	"github.com/mir2go/mir2/pkg/game"
 	"github.com/mir2go/mir2/pkg/game/actor"
 	"github.com/mir2go/mir2/pkg/game/event"
 	"github.com/mir2go/mir2/pkg/game/guild"
@@ -1133,6 +1134,22 @@ func handleSelChar(sess *network.GateSession, sd *SessionData, body []byte) {
 	logger.Info("Sent SM_STARTPLAY", zap.String("char", name), zap.String("rungate", ip), zap.Int("port", port))
 }
 
+func playerCastleType(player *actor.Player) byte {
+	if player == nil || player.GuildID == 0 {
+		return 0
+	}
+	for _, castle := range game.DefaultCastleManager.GetAllCastles() {
+		if castle == nil || !castle.IsOwnedGuild(player.GuildID) {
+			continue
+		}
+		if player.GuildRank == 1 {
+			return 1
+		}
+		return 2
+	}
+	return 0
+}
+
 // startPlayerSession 在 RunGate 登录验证通过后创建玩家并发送完整登录序列。
 func startPlayerSession(sess *network.GateSession, sd *SessionData, char *db.Character) {
 	if sess == nil || sd == nil || char == nil {
@@ -1158,6 +1175,7 @@ func startPlayerSession(sess *network.GateSession, sd *SessionData, char *db.Cha
 		player.GuildID = g.ID
 		player.GuildRank = int(member.Rank)
 	}
+	player.CastleType = playerCastleType(player)
 	if isAdminAccount(sd.Account) {
 		player.Permission = 10
 		player.GameMaster = true
@@ -1808,6 +1826,7 @@ func handleBuildGuild(sess *network.GateSession, sd *SessionData, sel string) {
 
 	player.GuildID = g.ID
 	player.GuildRank = int(guild.GUILDRANK_LEADER)
+	player.CastleType = playerCastleType(player)
 	player.Gold -= setupCfg.BuildGuildPrice
 	if player.Gold < 0 {
 		player.Gold = 0

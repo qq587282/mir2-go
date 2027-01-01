@@ -1566,6 +1566,7 @@ func handleGuildAddMember(sess *network.GateSession, sd *SessionData, body []byt
 
 	target.GuildID = g.ID
 	target.GuildRank = int(guild.GUILDRANK_NEWBIE)
+	target.CastleType = playerCastleType(target)
 	saveAllGuilds()
 
 	logger.Info("Guild add member",
@@ -1623,6 +1624,7 @@ func handleGuildDelMember(sess *network.GateSession, sd *SessionData, body []byt
 	if target := PlayerMgr.GetPlayerByName(targetName); target != nil {
 		target.GuildID = 0
 		target.GuildRank = 0
+		target.CastleType = 0
 		if ps := findSession(target); ps != nil {
 			sendSystemMessage(ps, "你已被逐出行会: "+g.Name)
 		}
