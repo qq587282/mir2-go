@@ -258,6 +258,19 @@ func (m *GameMap) ProcessDoors(now time.Time) []DoorChange {
 	return changes
 }
 
+// GetOpenDoorCells 返回当前处于打开状态的门格，用于新进入视野的玩家同步。
+func (m *GameMap) GetOpenDoorCells() [][2]int {
+	m.doorMutex.RLock()
+	defer m.doorMutex.RUnlock()
+	result := make([][2]int, 0, len(m.openDoors))
+	for _, state := range m.openDoors {
+		if len(state.Cells) > 0 {
+			result = append(result, state.Cells[0])
+		}
+	}
+	return result
+}
+
 func (m *GameMap) CanFly(x, y int) bool {
 	if x < 0 || x >= m.Width || y < 0 || y >= m.Height {
 		return false

@@ -236,6 +236,18 @@ func sendMapObjects(sess *network.GateSession, player *actor.Player) {
 		sess.Send(network.EncodePacket(data))
 	}
 
+	for _, cell := range m.GetOpenDoorCells() {
+		if abs(cell[0]-player.X) > 12 || abs(cell[1]-player.Y) > 12 {
+			continue
+		}
+		msg := &protocol.TDefaultMessage{
+			Ident: protocol.SM_OPENDOOR_OK,
+			Param: uint16(cell[0]),
+			Tag:   uint16(cell[1]),
+		}
+		sess.Send(network.EncodePacket(msg.Pack()))
+	}
+
 	sendStoreStates(sess, player)
 }
 
