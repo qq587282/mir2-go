@@ -615,6 +615,11 @@ func runGuildTests(account string, first *loginState) {
 	pkts = third.client.collect(1600 * time.Millisecond)
 	check(findPacket(pkts, protocol.SM_GUILDADDMEMBER_OK) != nil, "guild member added")
 
+	third.client.send(protocol.CM_GUILDUPDATERANKINFO, 0, 0, 0, 0,
+		"#1 <掌门>\r"+charName+"\r#4 <会员>\r"+first.char)
+	pkts = third.client.collect(1600 * time.Millisecond)
+	check(findPacket(pkts, protocol.SM_SENDGUILDMEMBERLIST) != nil, "guild rank info updated")
+
 	first.client.send(protocol.CM_OPENGUILDDLG, 0, 0, 0, 0, "")
 	pkts = first.client.collect(1400 * time.Millisecond)
 	check(findPacket(pkts, protocol.SM_OPENGUILDDLG) != nil, "added member can open guild dialog")

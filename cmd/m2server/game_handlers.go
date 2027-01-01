@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/binary"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -1234,6 +1235,47 @@ func handleGuildUpdateRankInfo(sess *network.GateSession, sd *SessionData, body 
 		return
 	}
 
+	g := guild.DefaultGuildManager.GetGuild(sd.Player.GuildID)
+	if g == nil {
+		sendMessage(sess, protocol.SM_GUILDRANKUPDATE_FAIL, 0, 0, 0, -1)
+		return
+	}
+
+	currentRank := 0
+	currentName := ""
+	for _, line := range strings.Split(decodeClientText(body), "\r") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "#") {
+			parts := strings.SplitN(line[1:], " ", 2)
+			rank, err := strconv.Atoi(strings.TrimSpace(parts[0]))
+			if err != nil {
+				currentRank = 0
+				continue
+			}
+			currentRank = rank
+			if len(parts) > 1 {
+				currentName = strings.Trim(strings.TrimSpace(parts[1]), "<> ")
+			}
+			continue
+		}
+		if currentRank <= 0 {
+			continue
+		}
+		for _, name := range strings.FieldsFunc(line, func(r rune) bool {
+			return r == ' ' || r == ',' || r == '\t'
+		}) {
+			if m := g.Members[name]; m != nil {
+				m.Rank = guild.GuildRank(currentRank)
+				if currentName != "" {
+					m.RankName = currentName
+				}
+			}
+		}
+	}
+	saveAllGuilds()
 	handleGuildMemberList(sess, sd)
 }
 
