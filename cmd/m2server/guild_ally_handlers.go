@@ -36,6 +36,7 @@ func handleGuildAlly(sess *network.GateSession, sd *SessionData, body []byte) {
 		sendMessage(sess, protocol.SM_GUILDMAKEALLY_FAIL, 0, 0, 0, player.ID)
 		return
 	}
+	saveAllGuilds()
 
 	sendMessage(sess, protocol.SM_GUILDMAKEALLY_OK, 0, 0, 0, player.ID)
 }
@@ -63,6 +64,7 @@ func handleGuildBreakAlly(sess *network.GateSession, sd *SessionData, body []byt
 		sendMessage(sess, protocol.SM_GUILDBREAKALLY_FAIL, 0, 0, 0, player.ID)
 		return
 	}
+	saveAllGuilds()
 
 	sendMessage(sess, protocol.SM_GUILDBREAKALLY_OK, 0, 0, 0, player.ID)
 }

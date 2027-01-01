@@ -440,6 +440,7 @@ func duelDefeat(loser, winner *actor.Player) bool {
 		resetDuelState(winner)
 		return false
 	}
+	saveDuelData()
 
 	items, gold, ok := getDuelEngine().Settle(winner.Name)
 	if ok {

@@ -220,6 +220,7 @@ func handleSellOffItem(sess *network.GateSession, sd *SessionData, recog int32, 
 		sendSellOffResult(sess, protocol.SM_SENDUSERSELLOFFITEM_FAIL, code)
 		return
 	}
+	saveMarketData()
 
 	player.BagItems = append(player.BagItems[:bagIdx], player.BagItems[bagIdx+1:]...)
 
@@ -270,6 +271,7 @@ func handleBuySellOffItem(sess *network.GateSession, sd *SessionData, ident uint
 			sendBuySellResult(sess, protocol.SM_SENDBUYSELLOFFITEM_FAIL, 1, 0)
 			return
 		}
+		saveMarketData()
 		actorItem := actor.ToActorItem(info.UserItem)
 		if actorItem != nil {
 			player.AddItem(actorItem)
@@ -299,6 +301,7 @@ func handleBuySellOffItem(sess *network.GateSession, sd *SessionData, ident uint
 		sendBuySellResult(sess, protocol.SM_SENDBUYSELLOFFITEM_FAIL, 1, 0)
 		return
 	}
+	saveMarketData()
 
 	player.Gold -= price
 	if actorItem != nil {
@@ -358,6 +361,7 @@ func handleGetSellItemGold(sess *network.GateSession, sd *SessionData, param, ta
 		sendSystemMessage(sess, "没有可领取的金币")
 		return
 	}
+	saveMarketData()
 
 	player.Gold += gold
 	sendGoldChanged(sess, player.Gold)

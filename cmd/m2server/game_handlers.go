@@ -1214,6 +1214,7 @@ func handleGuildUpdateNotice(sess *network.GateSession, sd *SessionData, body []
 	}
 
 	g.Notice = strings.TrimSpace(decodeClientText(body))
+	saveAllGuilds()
 	logger.Info("Guild notice updated", zap.String("guild", g.Name), zap.String("notice", g.Notice))
 
 	sendSystemMessage(sess, "行会公告已更新")
@@ -1489,6 +1490,7 @@ func handleGuildAddMember(sess *network.GateSession, sd *SessionData, body []byt
 
 	target.GuildID = g.ID
 	target.GuildRank = int(guild.GUILDRANK_NEWBIE)
+	saveAllGuilds()
 
 	logger.Info("Guild add member",
 		zap.String("guild", g.Name),
@@ -1540,6 +1542,7 @@ func handleGuildDelMember(sess *network.GateSession, sd *SessionData, body []byt
 		sendMessage(sess, protocol.SM_GUILDDELMEMBER_FAIL, 4, 0, 0, 0)
 		return
 	}
+	saveAllGuilds()
 
 	if target := PlayerMgr.GetPlayerByName(targetName); target != nil {
 		target.GuildID = 0
