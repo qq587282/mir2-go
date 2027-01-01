@@ -164,6 +164,15 @@ func buildNPCAppearPacket(np *npc.TNormNpc) []byte {
 	return data
 }
 
+func buildUserNamePacket(recog int32, name string, color uint16) []byte {
+	msg := &protocol.TDefaultMessage{
+		Recog: recog,
+		Ident: protocol.SM_USERNAME,
+		Param: color,
+	}
+	return append(msg.Pack(), encodeTextBody(name)...)
+}
+
 func sendMapObjects(sess *network.GateSession, player *actor.Player) {
 	m := MapMgr.GetMap(player.MapName)
 	if m == nil {
@@ -179,6 +188,7 @@ func sendMapObjects(sess *network.GateSession, player *actor.Player) {
 			continue
 		}
 		sess.Send(network.EncodePacket(buildPlayerAppearPacket(other)))
+		sess.Send(network.EncodePacket(buildUserNamePacket(other.ID, other.Name, 0)))
 	}
 
 	for _, obj := range m.GetMonsters() {
@@ -190,6 +200,7 @@ func sendMapObjects(sess *network.GateSession, player *actor.Player) {
 			continue
 		}
 		sess.Send(network.EncodePacket(buildActorAppearPacket(mon)))
+		sess.Send(network.EncodePacket(buildUserNamePacket(mon.ID, mon.Name, 0)))
 	}
 
 	for _, obj := range m.GetNPCs() {
@@ -201,6 +212,7 @@ func sendMapObjects(sess *network.GateSession, player *actor.Player) {
 			continue
 		}
 		sess.Send(network.EncodePacket(buildNPCAppearPacket(np)))
+		sess.Send(network.EncodePacket(buildUserNamePacket(np.ID, np.Name, 0)))
 	}
 
 	for _, obj := range m.GetHeroes() {

@@ -907,6 +907,7 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
 - `SM_OPENGUILDDLG` 补全公会名/指挥模式/公告/敌对/盟友 body
 - 地图门：`CM_OPENDOOR` 按门索引开组并广播 `SM_OPENDOOR_OK`，`CanWalk` 考虑门状态；8 秒后自动关闭并广播 `SM_CLOSEDOOR`，新进入视野同步当前门状态
 - `TCharDesc.AddStatus` 携带职业、沙巴克徽记、摆摊状态
+- 地图对象出现/换图/登录时同步 `SM_USERNAME`
 - M2Server 关闭时保存全部在线玩家
 - 沙巴克总管对话使用真实城堡名
 

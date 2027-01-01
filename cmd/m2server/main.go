@@ -1199,6 +1199,7 @@ func startPlayerSession(sess *network.GateSession, sd *SessionData, char *db.Cha
 	if m := MapMgr.GetMap(player.MapName); m != nil {
 		m.AddPlayer(player)
 		broadcastToMap(player.MapName, player.X, player.Y, 12, buildPlayerAppearPacket(player))
+		broadcastToMap(player.MapName, player.X, player.Y, 12, buildUserNamePacket(player.ID, player.Name, 0))
 	}
 
 	newMapMsg := &protocol.TDefaultMessage{
@@ -1335,6 +1336,7 @@ func tryUseMapGate(sess *network.GateSession, sd *SessionData, nx, ny int) bool 
 	disappear := &protocol.TDefaultMessage{Ident: protocol.SM_DISAPPEAR, Recog: player.ID}
 	broadcastToMap(oldMapName, oldX, oldY, 12, disappear.Pack())
 	broadcastToMap(player.MapName, player.X, player.Y, 12, buildPlayerAppearPacket(player))
+	broadcastToMap(player.MapName, player.X, player.Y, 12, buildUserNamePacket(player.ID, player.Name, 0))
 
 	darkness := uint16(0)
 	if target.DARK {

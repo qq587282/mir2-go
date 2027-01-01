@@ -708,6 +708,7 @@ func runMultiClientTests(account string, first *loginState) {
 		return
 	}
 	defer second.client.close()
+	check(findPacket(second.packets, protocol.SM_USERNAME) != nil, "map objects include actor names")
 
 	makeIndex, ok := testMakeItem(first.client, 1)
 	if !ok {
