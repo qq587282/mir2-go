@@ -108,7 +108,7 @@ func main() {
 	runMovementTests(first.client, first)
 	runChatTests(first.client, first)
 
-	medMake, medOK := testMakeItem(first.client, 1)
+	_, medOK := testMakeItem(first.client, 1)
 	check(medOK, "CM_SAY @make 1 delivered SM_ADDITEM")
 
 	runMerchantTests(first.client)
@@ -125,7 +125,11 @@ func main() {
 	runSkillTests(first.client, first)
 
 	if medOK {
-		runDropPickupTests(first.client, medMake, first)
+		dropMake, dropOK := testMakeItem(first.client, 1)
+		check(dropOK, "drop test item delivered")
+		if dropOK {
+			runDropPickupTests(first.client, dropMake, first)
+		}
 	}
 
 	runMultiClientTests(account, first)
@@ -592,7 +596,11 @@ func runGuildTests(account string, first *loginState) {
 	pkts = first.client.collect(1400 * time.Millisecond)
 	check(findPacket(pkts, protocol.SM_OPENGUILDDLG) != nil, "added member can open guild dialog")
 
-	third.client.send(protocol.CM_SAY, 0, 0, 0, 0, "@REGCASTLE SabukWall "+guildName)
+	third.client.send(protocol.CM_CLICKNPC, 100, 0, 0, 0, "")
+	pkts = third.client.collect(1600 * time.Millisecond)
+	check(findPacket(pkts, protocol.SM_MERCHANTSAY) != nil, "castle official dialog opened")
+
+	third.client.send(protocol.CM_MERCHANTDLGSELECT, 100, 0, 0, 0, "@攻城登记")
 	pkts = third.client.collect(1800 * time.Millisecond)
 	regOK := false
 	var regMessages []string
@@ -604,7 +612,7 @@ func runGuildTests(account string, first *loginState) {
 			}
 		}
 	}
-	check(regOK, "guild registered for castle war (messages=%v)", regMessages)
+	check(regOK, "guild registered for castle war via NPC dialog (messages=%v)", regMessages)
 
 	third.client.send(protocol.CM_SAY, 0, 0, 0, 0, "@STARTCASTLE")
 	pkts = third.client.collect(1800 * time.Millisecond)
@@ -832,6 +840,7 @@ func hiWord(v int32) uint16 {
 }
 
 func testMakeItem(c *client, itemIndex int) (int32, bool) {
+	c.collect(150 * time.Millisecond)
 	c.send(protocol.CM_SAY, 0, 0, 0, 0, fmt.Sprintf("@make %d", itemIndex))
 	pkts := c.collect(1100 * time.Millisecond)
 	add := findPacket(pkts, protocol.SM_ADDITEM)
