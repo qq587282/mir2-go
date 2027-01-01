@@ -179,6 +179,10 @@ func (nm *NPCManager) GetNPC(id int32) *TNormNpc {
 	return nm.NpcList[id]
 }
 
+func (nm *NPCManager) Count() int {
+	return len(nm.NpcList)
+}
+
 func (nm *NPCManager) GetNPCByName(name string) []*TNormNpc {
 	return nm.NPCByName[name]
 }

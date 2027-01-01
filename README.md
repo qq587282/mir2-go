@@ -1379,6 +1379,7 @@ mklink /J D:\code\mir2-go\maps "G:\...\Mir200\Map"
 - **行会成员**：`CM_GUILDADDMEMBER` 加入后成员可打开行会面板
 - **行会持久化**：启动时从数据库加载行会与成员，创建/解散/成员变更后保存；`saveAllGuilds` 在关闭时执行
 - **GM `@AddGold`**：增加金币并同步 `SM_GOLDCHANGED`，用于行会创建等测试
+- 真实 NPC 数据存在时不再叠加内置默认商人，避免默认中文商品名与真实 ASCII 物品表不匹配导致无法购买
 - e2e 验证创建、名称同步、面板打开、成员加入
 - e2e 追加攻城登记（SabukWall）、强制开始/停止攻城战、双行会结盟
 

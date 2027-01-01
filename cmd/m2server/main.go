@@ -154,8 +154,10 @@ func main() {
 
 	PlayerMgr = actor.GetPlayerManager()
 	NpcMgr = npc.NewNPCManager()
-	initDefaultNPCs()
 	loadNpcs()
+	if NpcMgr.Count() == 0 {
+		initDefaultNPCs()
+	}
 	loadStartPoints()
 	initCastleNPCOnStartup()
 	Sessions = make(map[int32]*SessionData)
