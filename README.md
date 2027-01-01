@@ -1357,6 +1357,7 @@ mklink /J D:\code\mir2-go\maps "G:\...\Mir200\Map"
 ## 账号/技能/升级与多客户端联调 (2026-12-31)
 
 - **账号管理**：`LoginSrv` 新增 `CM_ADDNEWUSER/CM_CHANGEPASSWORD/CM_UPDATEUSER` 与 `SM_NEWID_*`/`SM_CHGPASSWD_*`/`SM_UPDATEID_*`，按官方 `TUserEntry`（174 字节短字符串布局）解析
+- **角色创建**：最多 5 个角色，名称长度 ≤14 字节，校验职业/性别范围，拒绝敏感名与重名
 - **软删除角色**：`CM_QUERYDELCHR` → `SM_FINDDELCHR`（21 字节 `TDisabledChar`），`CM_RESTORECHR` → 恢复后 `SM_QUERYCHR`；内存/MySQL/SQLite 统一支持
 - **技能**：技能书（StdMode 4）学习 `SM_ADDMAGIC`，`CM_SPELL` 施法广播 `SM_SPELL`；e2e 已验证战士学到凌越剑法并施法
 - **物品升级**：`CM_SENDUPGRADEITEM` 按源码 55/56 材料规则处理成功、降级、销毁，读取 `!Setup.txt` 的 `ItemMaxStarCount`

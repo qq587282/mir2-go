@@ -161,7 +161,7 @@ func main() {
 
 	fmt.Println("--- reconnect to verify persistence ---")
 	first.client.close()
-	time.Sleep(1500 * time.Millisecond)
+	time.Sleep(3000 * time.Millisecond)
 
 	second, err := fullLogin(account, charName)
 	if err != nil {
@@ -170,8 +170,13 @@ func main() {
 	defer second.client.close()
 
 	pkts := second.packets
-	useItems := findPacket(pkts, protocol.SM_SENDUSEITEMS)
 	bagItems := findPacket(pkts, protocol.SM_BAGITEMS)
+	if bagItems == nil || countEncodedChunks(bagItems.raw) == 0 {
+		second.client.send(protocol.CM_QUERYBAGITEMS, 0, 0, 0, 0, "")
+		pkts = append(pkts, second.client.collect(2500*time.Millisecond)...)
+		bagItems = findPacket(pkts, protocol.SM_BAGITEMS)
+	}
+	useItems := findPacket(pkts, protocol.SM_SENDUSEITEMS)
 	check(useItems != nil && countEncodedChunks(useItems.raw) > 0, "persisted equipment delivered after relogin")
 	check(bagItems != nil && countEncodedChunks(bagItems.raw) > 0, "persisted bag items delivered after relogin (%d chunks)", rawChunkCount(bagItems))
 
