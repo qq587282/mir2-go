@@ -1047,3 +1047,9 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
 - 城堡守卫与弓箭手启用 `AI_MODE_GUARD`
 - `Distance` 改为 Chebyshev 距离，与源码 8 方向相邻攻击判定一致，修复怪物斜向相邻时踩到玩家格子
 - 新增 `cmd/m2server/respawn_test.go` 及守卫 AI/斜向攻击回归测试
+
+## 62. 小地图协议修复（已完成）
+
+- `world_data.go` 新增 `miniMapIndexes` 映射与 `loadMiniMapsFrom`/`getMiniMapIndex`，解析 `envir/MiniMap.txt` 的 `地图名 编号`
+- `handleWantMiniMap` 查询当前地图编号返回 `SM_READMINIMAP_OK`（`Param=编号`），未配置地图返回 `SM_READMINIMAP_FAIL`
+- 新增 MiniMap.txt 解析与小地图请求回归测试

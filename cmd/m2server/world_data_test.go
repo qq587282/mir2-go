@@ -11,6 +11,34 @@ import (
 	gamemap "github.com/mir2go/mir2/pkg/game/map"
 )
 
+func TestLoadMiniMapsFrom(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "MiniMap.txt")
+	content := "; comment\n0 101\n3\t106\n0122 205\nBad 0\n"
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	prev := miniMapIndexes
+	t.Cleanup(func() { miniMapIndexes = prev })
+
+	if got := loadMiniMapsFrom(path); got != 3 {
+		t.Fatalf("expected 3 minimap entries, got %d", got)
+	}
+	if got := getMiniMapIndex("0"); got != 101 {
+		t.Fatalf("map 0 minimap index = %d, want 101", got)
+	}
+	if got := getMiniMapIndex("3"); got != 106 {
+		t.Fatalf("map 3 minimap index = %d, want 106", got)
+	}
+	if got := getMiniMapIndex("0122"); got != 205 {
+		t.Fatalf("map 0122 minimap index = %d, want 205", got)
+	}
+	if got := getMiniMapIndex("missing"); got != 0 {
+		t.Fatalf("missing map minimap index = %d, want 0", got)
+	}
+}
+
 func TestLoadMapQuestsFrom(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "MapQuest.txt")

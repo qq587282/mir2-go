@@ -89,6 +89,10 @@ func TestHandleUserGetDetailItem(t *testing.T) {
 }
 
 func TestHandleWantMiniMap(t *testing.T) {
+	prev := miniMapIndexes
+	miniMapIndexes = map[string]uint16{"0": 101}
+	t.Cleanup(func() { miniMapIndexes = prev })
+
 	sess, ch := newTestSession()
 	player := actor.NewPlayer(9804, "mapper")
 	player.MapName = "0"
@@ -104,8 +108,32 @@ func TestHandleWantMiniMap(t *testing.T) {
 	if msg == nil {
 		t.Fatal("message should decode")
 	}
-	if msg.Ident != protocol.SM_READMINIMAP_FAIL && msg.Ident != protocol.SM_READMINIMAP_OK {
+	if msg.Ident != protocol.SM_READMINIMAP_OK {
 		t.Fatalf("unexpected minimap message: %d", msg.Ident)
+	}
+	if msg.Param != 101 {
+		t.Fatalf("minimap index = %d, want 101", msg.Param)
+	}
+}
+
+func TestHandleWantMiniMapUnknownMapFails(t *testing.T) {
+	prev := miniMapIndexes
+	miniMapIndexes = map[string]uint16{"0": 101}
+	t.Cleanup(func() { miniMapIndexes = prev })
+
+	sess, ch := newTestSession()
+	player := actor.NewPlayer(9806, "mapper")
+	player.MapName = "unknown"
+
+	handleWantMiniMap(sess, &SessionData{Player: player})
+
+	pkts := receivePackets(ch)
+	if len(pkts) != 1 {
+		t.Fatalf("expected 1 packet, got %d", len(pkts))
+	}
+	msg := decodeDefault(pkts[0])
+	if msg == nil || msg.Ident != protocol.SM_READMINIMAP_FAIL {
+		t.Fatalf("expected SM_READMINIMAP_FAIL, got %+v", msg)
 	}
 }
 

@@ -23,6 +23,8 @@ type MapQuest struct {
 
 var mapQuestList = map[string][]*MapQuest{}
 
+var miniMapIndexes = map[string]uint16{}
+
 // loadGuards 读取 GuardList.txt，把守卫作为怪物放到指定地图。
 func loadGuards() {
 	logger.Info("Guards loaded", zap.Int("count", loadGuardsFrom("envir/GuardList.txt")))
@@ -92,27 +94,47 @@ func guardDirection(fields []string) byte {
 	return 0
 }
 
-// loadMiniMaps 读取 MiniMap.txt（地图名 小地图编号），仅记录日志。
+// loadMiniMaps 读取 MiniMap.txt（地图名 小地图编号），保存地图名到小地图编号的映射。
 func loadMiniMaps() {
-	data, err := os.ReadFile("envir/MiniMap.txt")
+	if count := loadMiniMapsFrom("envir/MiniMap.txt"); count > 0 {
+		logger.Info("MiniMap entries loaded", zap.Int("count", count))
+	}
+}
+
+func loadMiniMapsFrom(path string) int {
+	data, err := os.ReadFile(path)
 	if err != nil {
-		return
+		return 0
 	}
 
+	indexes := make(map[string]uint16)
 	count := 0
 	for _, raw := range strings.Split(string(data), "\n") {
 		line := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
 		if line == "" || strings.HasPrefix(line, ";") {
 			continue
 		}
-		if len(strings.Fields(line)) >= 2 {
-			count++
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
 		}
+		idx, err := strconv.Atoi(fields[1])
+		if err != nil || idx <= 0 || idx > 0xFFFF {
+			continue
+		}
+		indexes[strings.ToLower(fields[0])] = uint16(idx)
+		count++
 	}
 
-	if count > 0 {
-		logger.Info("MiniMap entries loaded", zap.Int("count", count))
+	miniMapIndexes = indexes
+	return count
+}
+
+func getMiniMapIndex(mapName string) uint16 {
+	if mapName == "" {
+		return 0
 	}
+	return miniMapIndexes[strings.ToLower(mapName)]
 }
 
 // loadMapQuests 读取 MapQuest.txt（地图 [标记] 条件 怪物 装备 触发脚本）。

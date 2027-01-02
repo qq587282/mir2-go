@@ -106,14 +106,13 @@ func handleWantMiniMap(sess *network.GateSession, sd *SessionData) {
 		return
 	}
 
-	m := getMap(sd.Player.MapName)
-	if m == nil {
+	index := getMiniMapIndex(sd.Player.MapName)
+	if index == 0 {
 		sendMessage(sess, protocol.SM_READMINIMAP_FAIL, 0, 0, 0, 0)
 		return
 	}
 
-	// 未配置小地图时返回失败，由客户端使用默认地图
-	sendMessage(sess, protocol.SM_READMINIMAP_FAIL, 0, 0, 0, 0)
+	sendMessage(sess, protocol.SM_READMINIMAP_OK, index, 0, 0, 0)
 }
 
 // handleQueryUserLevelSort 处理 CM_QUERYUSERLEVELSORT：返回等级排行。

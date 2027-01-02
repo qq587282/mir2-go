@@ -1458,6 +1458,13 @@ mklink /J D:\code\mir2-go\maps "G:\...\Mir200\Map"
 - **攻击距离**：`Distance` 改为 Chebyshev 距离（与源码 `GetAttackDir` 的 8 方向相邻判定一致），怪物/英雄斜向相邻即可攻击，不再踩到玩家所在格子
 - 新增 `cmd/m2server/respawn_test.go` 与守卫 AI/斜向攻击回归测试
 
+## 小地图协议修复 (2027-01-02)
+
+- `loadMiniMaps` 解析 `envir/MiniMap.txt` 的 `地图名 编号` 映射（如 `0 → 101`），替换原仅统计行数的占位实现
+- `handleWantMiniMap` 按玩家当前地图查找编号，存在时返回 `SM_READMINIMAP_OK` 且 `Param=编号`，未配置地图才返回 `SM_READMINIMAP_FAIL`
+- 修复客户端按 `V`/切换地图后提示 `No MiniMap Available.` 且不显示小地图的问题
+- 新增 `TestLoadMiniMapsFrom`、`TestHandleWantMiniMap`、`TestHandleWantMiniMapUnknownMapFails` 回归测试
+
 ## 许可证
 
 MIT License - 详见 [LICENSE](LICENSE) 文件
