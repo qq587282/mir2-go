@@ -1010,3 +1010,22 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
 - 决斗确认要求空闲 `DUEL` 地图（无地图时提示并取消），确认后触发 `@GotoDuelMap`；死亡结算先 `Defeat` 再触发 `@Victory`/`@Defeat`，`GETDUELITEMS` 按源码由胜者领取押金与物品（背包满掉地）
 - `CM_SENDCHANGEITEM` 记录 `UpgradeItemIndex`/`UpgradeItemName`，物品脚本更新后发送 `SM_SENDCHANGEITEM_OK` + `TClientItem`
 - 新增 `cmd/m2server/view_sync_test.go`、`pkg/script/duel_actions_test.go` 与决斗地图单测
+
+## 58. 动作应答与技能特效修复（已完成）
+
+- RunGate 增加原始文本帧转发（6 字节头高位标记），M2Server 动作成功/失败回发 +GOOD/<tick> / +FAIL/<tick>，客户端 ActionLock 正常释放
+- SM_MOVEFAIL 补齐玩家当前坐标/方向与 TCharDesc body
+- SM_SPELL 仅发给其他玩家且 Series 使用技能 Effect；新增 SM_MAGICFIRE 与 SM_MAGICFIRE_FAIL，修复客户端施法等待与特效触发
+- Magic.txt 加载保留数值 EffectType 原值（0..10），技能名/描述按 Pascal 短字符串编码
+- 支持战士技能原始切换指令（+LNG/+ULNG、+WID/+UWID、+CRS/+UCRS、+FIR、+TWN）与野蛮冲撞位移；补齐 SM_*HIT 映射
+- 新增 cmd/m2server/action_status_test.go 回归测试
+
+## 59. NPC 脚本扩展与定时传送（已完成）
+
+- 新增脚本条件：`EQUAL`/`LARGE`/`SMALL`/`GENDER`/`HOUR`/`MIN`/`UNIT`/`ISTAKEITEM`/`CHECKGROUPJOBBALANCE`
+- 重写条件分段：`#IF` 支持多条非 CHECK 条件与内联条件（`EQUAL ... LARGE ...`）
+- 新增动作：`RESET`、`PARAM1/2/3`、`MONGEN`、`MONCLEAR`、`MAP`、`TIMERECALL`、`BREAKTIMERECALL`、`RECALLMAP`、`TAKEW`、`PLAYDICE`、`GMEXECUTE`、`TAKECHECKITEM`
+- 定时传送在 `processGameTick` 检查到期并通过 `spaceMovePlayer` 传送
+- `Context` 增加 `NPCID/NPCMap/NPCX/NPCY` 与脚本参数、最近检查物品字段
+- 新增 GM 命令 `@Realive [玩家]` 与 `actor.SendHealthChanged` 同步
+- 新增 `pkg/script/script_extra_test.go` 回归测试

@@ -228,29 +228,38 @@ func forwardM2ToClient(sess *network.GateSession, conn net.Conn) {
 
 		for len(partialData) >= 6 {
 			if binary.LittleEndian.Uint32(partialData[0:4]) == protocol.RUNGATECODE {
-				msgLen := binary.LittleEndian.Uint16(partialData[4:6])
-				totalLen := 6 + int(msgLen)
+				rawLen := binary.LittleEndian.Uint16(partialData[4:6])
+				rawPacket := rawLen&0x8000 != 0
+				msgLen := int(rawLen & 0x7FFF)
+				totalLen := 6 + msgLen
 
 				if len(partialData) < totalLen {
 					break
 				}
 
 				clientData := partialData[6:totalLen]
-				if len(clientData) < protocol.SizeDefaultMessage {
-					partialData = partialData[totalLen:]
-					continue
+				packet, ok := encodeM2FrameForClient(clientData, rawPacket)
+				if ok {
+					fmt.Printf("!!! Session %d: forwarding to client: %s !!!\n", sess.SessionID, packet)
+					sess.Send([]byte(packet))
 				}
-				encodedHeader := encode6Bit(clientData[:protocol.SizeDefaultMessage])
-				packet := "#" + encodedHeader + string(clientData[protocol.SizeDefaultMessage:]) + "!"
-				fmt.Printf("!!! Session %d: forwarding to client: %s !!!\n", sess.SessionID, packet)
-				sess.Send([]byte(packet))
-
 				partialData = partialData[totalLen:]
 			} else {
 				partialData = partialData[1:]
 			}
 		}
 	}
+}
+
+func encodeM2FrameForClient(clientData []byte, raw bool) (string, bool) {
+	if raw {
+		return "#" + string(clientData) + "!", true
+	}
+	if len(clientData) < protocol.SizeDefaultMessage {
+		return "", false
+	}
+	encodedHeader := encode6Bit(clientData[:protocol.SizeDefaultMessage])
+	return "#" + encodedHeader + string(clientData[protocol.SizeDefaultMessage:]) + "!", true
 }
 
 func onDisconnect(sess *network.GateSession) {

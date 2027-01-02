@@ -133,9 +133,18 @@ func TestScriptGoHome(t *testing.T) {
 
 func TestHeroTargetScriptActions(t *testing.T) {
 	magics := skill.DefaultMagicManager.GetAllMagics()
+	nameCount := make(map[string]int)
+	for _, m := range magics {
+		if m != nil && m.MagicName != "" {
+			nameCount[strings.ToLower(m.MagicName)]++
+		}
+	}
 	var magic *skill.TMagic
 	for _, m := range magics {
 		if m == nil || m.MagicName == "" || strings.ContainsAny(m.MagicName, " .,@") {
+			continue
+		}
+		if nameCount[strings.ToLower(m.MagicName)] != 1 {
 			continue
 		}
 		magic = m
@@ -187,6 +196,6 @@ HERO.ADDSKILL %s 3
 		}
 	}
 	if !found {
-		t.Fatal("hero magic not added")
+		t.Fatalf("hero magic not added: name=%q id=%d", magic.MagicName, magic.MagicID)
 	}
 }

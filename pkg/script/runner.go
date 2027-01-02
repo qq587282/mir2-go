@@ -24,10 +24,22 @@ type Context struct {
 	TargetPlayer *actor.Player
 	TargetHero   *actor.Hero
 
+	NPCID   int32
 	NPCName string
 	NPCMap  string
 	NPCX    int
 	NPCY    int
+
+	Param1    string
+	Param2    string
+	Param3    string
+	Param1Int int
+	Param2Int int
+	Param3Int int
+
+	LastCheckItemMakeIndex int32
+	LastCheckItemEquip     int
+	LastCheckItemName      string
 
 	Variables map[string]string
 
@@ -52,8 +64,9 @@ type Context struct {
 
 func NewContext(player *actor.Player) *Context {
 	return &Context{
-		Player:    player,
-		Variables: make(map[string]string),
+		Player:             player,
+		Variables:          make(map[string]string),
+		LastCheckItemEquip: -1,
 	}
 }
 
@@ -188,15 +201,15 @@ func (se *ScriptEngine) runWithContext(script *Script, ctx *Context, start int) 
 		switch line.Command {
 		case "IF":
 			if !se.checkConditionsFor(line.Conditions, ctx) {
-				next = skipBlock(script.Lines, se.CurLine)
+				next = skipBlock(script.Lines, se.CurLine, labelStarts)
 			}
 
 		case "ELSE":
-			next = skipBlock(script.Lines, se.CurLine)
+			next = skipBlock(script.Lines, se.CurLine, labelStarts)
 
 		case "ELSEACT":
 			// 顺序执行到 ELSEACT 说明 #IF 条件成立，跳过 else 分支
-			next = skipBlock(script.Lines, se.CurLine)
+			next = skipBlock(script.Lines, se.CurLine, labelStarts)
 
 		case "ENDIF":
 			// nothing
@@ -301,6 +314,51 @@ func (se *ScriptEngine) runWithContext(script *Script, ctx *Context, start int) 
 		case "CHANGEITEMS":
 			se.doChangeItemsAction(line.Params, ctx)
 
+		case "RESET":
+			se.doReset(line.Params, ctx)
+
+		case "PARAM1":
+			se.doParam(line.Params, ctx, 1)
+
+		case "PARAM2":
+			se.doParam(line.Params, ctx, 2)
+
+		case "PARAM3":
+			se.doParam(line.Params, ctx, 3)
+
+		case "MONGEN":
+			se.doMonGen(line.Params, ctx)
+
+		case "MONCLEAR":
+			se.doMonClear(line.Params, ctx)
+
+		case "MAP":
+			se.doMapAction(line.Params, ctx)
+
+		case "TIMERECALL":
+			se.doTimeRecall(line.Params, ctx)
+
+		case "BREAKTIMERECALL":
+			se.doBreakTimeRecall(ctx)
+
+		case "RECALLMAP":
+			se.doRecallMap(line.Params, ctx)
+
+		case "TAKEW":
+			se.doTakeW(line.Params, ctx)
+
+		case "PLAYDICE":
+			se.doPlayDice(line.Params, ctx)
+
+		case "GMEXECUTE":
+			se.doGmExecute(line.Params, ctx)
+
+		case "TAKECHECKITEM":
+			se.doTakeCheckItem(ctx)
+
+		case "SUM":
+			// 源码中 SUM 动作已被注释
+
 		case "LOCK", "UNLOCK":
 			// 地图事件锁在 Go 服务端中暂未启用
 
@@ -384,8 +442,7 @@ func (se *ScriptEngine) runWithContext(script *Script, ctx *Context, start int) 
 			if compareCtxVariable(line.Params, ctx) {
 				// 条件成立时继续；不成立时跳到下一个 ELSE/ENDIF
 			} else {
-				se.CurLine = skipBlock(script.Lines, se.CurLine)
-				continue
+				next = skipBlock(script.Lines, se.CurLine, labelStarts)
 			}
 
 		case "KICK":
@@ -635,9 +692,12 @@ func (se *ScriptEngine) callExternal(params []string, ctx *Context) bool {
 }
 
 // skipBlock 返回当前 IF/ELSE 块之后的位置。
-func skipBlock(lines []ScriptLine, from int) int {
+func skipBlock(lines []ScriptLine, from int, labelStarts map[int]bool) int {
 	depth := 0
 	for i := from; i < len(lines); i++ {
+		if i > from && labelStarts[i] {
+			return i
+		}
 		switch lines[i].Command {
 		case "IF":
 			if depth == 1 {
@@ -747,7 +807,7 @@ func (se *ScriptEngine) evalCondition(cond Condition, ctx *Context) bool {
 		}
 		return strings.EqualFold(player.MapName, cond.Params[0])
 
-	case "CHECK", "CHECKFLAG":
+	case "CHECK", "CHECKFLAG", "CHECKUNIT", "UNIT":
 		if player == nil || len(cond.Params) < 2 {
 			return false
 		}
@@ -834,6 +894,17 @@ func (se *ScriptEngine) evalCondition(cond Condition, ctx *Context) bool {
 				count = v
 			}
 		}
+		for _, it := range player.BagItems {
+			if it == nil {
+				continue
+			}
+			if attr := item.GetItemByIndex(int(it.Index)); attr != nil && strings.EqualFold(attr.Name, name) {
+				ctx.LastCheckItemMakeIndex = it.MakeIndex
+				ctx.LastCheckItemEquip = -1
+				ctx.LastCheckItemName = attr.Name
+				break
+			}
+		}
 		return countItems(player, name) >= count
 
 	case "CHECKGENDER":
@@ -863,6 +934,9 @@ func (se *ScriptEngine) evalCondition(cond Condition, ctx *Context) bool {
 				continue
 			}
 			if attr := item.GetItemByIndex(int(it.Index)); attr != nil && strings.EqualFold(attr.Name, name) {
+				ctx.LastCheckItemMakeIndex = it.MakeIndex
+				ctx.LastCheckItemEquip = i
+				ctx.LastCheckItemName = attr.Name
 				return true
 			}
 		}
@@ -926,6 +1000,9 @@ func (se *ScriptEngine) evalCondition(cond Condition, ctx *Context) bool {
 			if attr == nil || !strings.EqualFold(attr.Name, name) {
 				continue
 			}
+			ctx.LastCheckItemMakeIndex = it.MakeIndex
+			ctx.LastCheckItemEquip = i
+			ctx.LastCheckItemName = attr.Name
 			if cond.Type == "CHECKDURAEVA" {
 				if it.DuraMax <= 0 {
 					return false
@@ -1020,6 +1097,92 @@ func (se *ScriptEngine) evalCondition(cond Condition, ctx *Context) bool {
 
 	case "GETDUELMAP":
 		return resolveDuelMapVar(cond.Params, player, ctx)
+
+	case "EQUAL":
+		if len(cond.Params) < 2 {
+			return false
+		}
+		return scriptValuesEqual(cond.Params[0], cond.Params[1], ctx)
+
+	case "LARGE":
+		if len(cond.Params) < 2 {
+			return false
+		}
+		v1, ok1 := scriptVarInt(cond.Params[0], ctx)
+		v2, ok2 := scriptVarInt(cond.Params[1], ctx)
+		return ok1 && ok2 && v1 > v2
+
+	case "SMALL":
+		if len(cond.Params) < 2 {
+			return false
+		}
+		v1, ok1 := scriptVarInt(cond.Params[0], ctx)
+		v2, ok2 := scriptVarInt(cond.Params[1], ctx)
+		return ok1 && ok2 && v1 < v2
+
+	case "GENDER":
+		if player == nil || len(cond.Params) < 1 {
+			return false
+		}
+		wantMan := strings.HasPrefix(strings.ToLower(cond.Params[0]), "man")
+		return (player.Gender == actor.GenderMan) == wantMan
+
+	case "HOUR":
+		if len(cond.Params) < 1 {
+			return false
+		}
+		h1 := atoiDefault(substituteVariables(cond.Params[0], ctx), -1)
+		h2 := h1
+		if len(cond.Params) > 1 {
+			h2 = atoiDefault(substituteVariables(cond.Params[1], ctx), h1)
+		}
+		if h1 != 0 && h2 == 0 {
+			h2 = h1
+		}
+		hour := time.Now().Hour()
+		return hour >= h1 && hour <= h2
+
+	case "MIN":
+		if len(cond.Params) < 1 {
+			return false
+		}
+		m1 := atoiDefault(substituteVariables(cond.Params[0], ctx), -1)
+		m2 := m1
+		if len(cond.Params) > 1 {
+			m2 = atoiDefault(substituteVariables(cond.Params[1], ctx), m1)
+		}
+		if m1 != 0 && m2 == 0 {
+			m2 = m1
+		}
+		minute := time.Now().Minute()
+		return minute >= m1 && minute <= m2
+
+	case "ISTAKEITEM":
+		if len(cond.Params) < 1 {
+			return false
+		}
+		return strings.EqualFold(strings.TrimSpace(ctx.LastCheckItemName), strings.TrimSpace(cond.Params[0]))
+
+	case "CHECKGROUPJOBBALANCE":
+		if player == nil || len(cond.Params) < 1 {
+			return false
+		}
+		group := actor.GetGroupManager().GetPlayerGroup(player)
+		if group == nil {
+			return false
+		}
+		need := atoiDefault(cond.Params[0], 0)
+		if need <= 0 || len(group.Members) != need {
+			return false
+		}
+		counts := [3]int{}
+		for _, member := range group.Members {
+			if member == nil || int(member.Job) < 0 || int(member.Job) > 2 {
+				continue
+			}
+			counts[member.Job]++
+		}
+		return counts[0] > 0 && counts[0] == counts[1] && counts[1] == counts[2]
 
 	case "CHECKGUILDMEMBER":
 		if player == nil {

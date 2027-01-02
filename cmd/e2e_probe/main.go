@@ -424,7 +424,7 @@ func runMovementTests(c *client, state *loginState) {
 	check(ran, "CM_RUN moved player to (%d,%d)", state.x, state.y)
 
 	c.send(protocol.CM_TURN, makeLong(state.x, state.y), 0, 4, 0, "")
-	check(findPacket(c.collect(900*time.Millisecond), protocol.SM_TURN) != nil, "CM_TURN broadcast SM_TURN")
+	check(findPacket(c.collect(900*time.Millisecond), protocol.SM_MOVEFAIL) == nil, "CM_TURN accepted")
 
 	c.send(protocol.CM_HIT, makeLong(state.x, state.y), 0, 4, 0, "")
 	check(findPacket(c.collect(900*time.Millisecond), protocol.SM_HIT) != nil, "CM_HIT broadcast SM_HIT")
@@ -930,7 +930,7 @@ func runSkillTests(c *client, state *loginState) {
 	targetX, targetY := state.x+1, state.y
 	c.send(protocol.CM_SPELL, makeLong(targetX, targetY), 0, magicID, 0, "")
 	pkts = c.collect(3000 * time.Millisecond)
-	check(findPacket(pkts, protocol.SM_SPELL) != nil, "CM_SPELL broadcast SM_SPELL")
+	check(findPacket(pkts, protocol.SM_MAGICFIRE) != nil, "CM_SPELL sent SM_MAGICFIRE")
 }
 
 func runEquipTests(c *client, makeIndex int32) {

@@ -275,7 +275,44 @@ func (cm *CommandManager) RegisterCommands() {
 		Handler:     cmdAddGold,
 	})
 
+	cm.Register(&GameCommand{
+		Name:        "REALIVE",
+		Permission:  PermGM,
+		MinPerm:     10,
+		MaxPerm:     10,
+		Description: "复活玩家",
+		Handler:     cmdRealive,
+	})
+
 	registerCastleCommands()
+}
+
+func cmdRealive(p *actor.Player, params []string) bool {
+	target := p
+	if len(params) > 0 && strings.TrimSpace(params[0]) != "" {
+		name := strings.TrimSpace(params[0])
+		if t := actor.FindPlayerByName(name); t != nil {
+			target = t
+		} else if !strings.EqualFold(name, "self") {
+			p.SendMessage("玩家不在线")
+			return false
+		}
+	}
+	if target == nil {
+		return false
+	}
+	target.Alive = true
+	if target.HP <= 0 {
+		target.HP = target.MaxHP
+	}
+	if target.MP <= 0 {
+		target.MP = target.MaxMP
+	}
+	if actor.SendHealthChanged != nil {
+		actor.SendHealthChanged(target)
+	}
+	p.SendMessage("已复活玩家: " + target.Name)
+	return true
 }
 
 func cmdDate(p *actor.Player, params []string) bool {

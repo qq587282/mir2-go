@@ -146,6 +146,11 @@ func main() {
 			sendUserCastle(sess, castleType)
 		}
 	}
+	actor.SendHealthChanged = func(player *actor.Player) {
+		if sess := findSession(player); sess != nil {
+			sendHealth(sess, player)
+		}
+	}
 	actor.OnHeroRecordChanged = func(player *actor.Player) {
 		savePlayerData(player)
 	}
@@ -1360,6 +1365,7 @@ func tryUseMapGate(sess *network.GateSession, sd *SessionData, nx, ny int) bool 
 
 	sendMapObjects(sess, player)
 	sendHealth(sess, player)
+	sendActionStatus(sess, true)
 
 	logger.Info("Player entered another map",
 		zap.String("player", player.Name),
@@ -1376,7 +1382,8 @@ func handleTurn(sess *network.GateSession, sd *SessionData, x, y, dir uint16) {
 		return
 	}
 	sd.Player.SetDirection(byte(dir & 0x07))
-	broadcastActorAction(sd.Player, protocol.SM_TURN, x, y, dir&0x07, sd.Player.ID)
+	broadcastActorActionExcept(sd.Player, protocol.SM_TURN, x, y, dir&0x07, sd.Player.ID, sd.Player)
+	sendActionStatus(sess, true)
 }
 
 func handleWalk(sess *network.GateSession, sd *SessionData, x, y, dir uint16) {
@@ -1384,7 +1391,7 @@ func handleWalk(sess *network.GateSession, sd *SessionData, x, y, dir uint16) {
 		return
 	}
 	if !sd.Player.CanMove() {
-		sendMessage(sess, protocol.SM_MOVEFAIL, x, y, 0, sd.Player.ID)
+		sendMoveFail(sess, sd.Player)
 		return
 	}
 
@@ -1394,7 +1401,7 @@ func handleWalk(sess *network.GateSession, sd *SessionData, x, y, dir uint16) {
 	}
 	m := MapMgr.GetMap(sd.Player.MapName)
 	if m == nil || !m.CanWalk(xi, yi) {
-		sendMessage(sess, protocol.SM_MOVEFAIL, x, y, 0, sd.Player.ID)
+		sendMoveFail(sess, sd.Player)
 		return
 	}
 
@@ -1403,6 +1410,7 @@ func handleWalk(sess *network.GateSession, sd *SessionData, x, y, dir uint16) {
 	sd.Player.SetDirection(byte(dir & 0x07))
 	broadcastActorAction(sd.Player, protocol.SM_WALK, x, y, dir&0x07, sd.Player.ID)
 	syncPlayerView(sess, sd.Player, false)
+	sendActionStatus(sess, true)
 }
 
 func handleRun(sess *network.GateSession, sd *SessionData, x, y, dir uint16) {
@@ -1410,7 +1418,7 @@ func handleRun(sess *network.GateSession, sd *SessionData, x, y, dir uint16) {
 		return
 	}
 	if !sd.Player.CanMove() {
-		sendMessage(sess, protocol.SM_MOVEFAIL, x, y, 0, sd.Player.ID)
+		sendMoveFail(sess, sd.Player)
 		return
 	}
 	xi, yi := int(x), int(y)
@@ -1419,7 +1427,7 @@ func handleRun(sess *network.GateSession, sd *SessionData, x, y, dir uint16) {
 	}
 	m := MapMgr.GetMap(sd.Player.MapName)
 	if m == nil || !m.CanWalk(xi, yi) {
-		sendMessage(sess, protocol.SM_MOVEFAIL, x, y, 0, sd.Player.ID)
+		sendMoveFail(sess, sd.Player)
 		return
 	}
 	sd.Player.SetX(xi)
@@ -1427,6 +1435,7 @@ func handleRun(sess *network.GateSession, sd *SessionData, x, y, dir uint16) {
 	sd.Player.SetDirection(byte(dir & 0x07))
 	broadcastActorAction(sd.Player, protocol.SM_RUN, x, y, dir&0x07, sd.Player.ID)
 	syncPlayerView(sess, sd.Player, false)
+	sendActionStatus(sess, true)
 }
 
 func handlePickUp(sess *network.GateSession, sd *SessionData, param, tag uint16) {
@@ -2483,6 +2492,10 @@ func actorCharDescBody(target actor.Actor) []byte {
 }
 
 func broadcastActorAction(target actor.Actor, ident uint16, param, tag, series uint16, recog int32) {
+	broadcastActorActionExcept(target, ident, param, tag, series, recog, nil)
+}
+
+func broadcastActorActionExcept(target actor.Actor, ident uint16, param, tag, series uint16, recog int32, except *actor.Player) {
 	msg := &protocol.TDefaultMessage{
 		Ident:  ident,
 		Param:  param,
@@ -2492,7 +2505,7 @@ func broadcastActorAction(target actor.Actor, ident uint16, param, tag, series u
 	}
 	data := append(msg.Pack(), actorCharDescBody(target)...)
 	if target != nil && target.GetMapName() != "" {
-		broadcastToMap(target.GetMapName(), target.GetX(), target.GetY(), 12, data)
+		broadcastToMapExcept(target.GetMapName(), target.GetX(), target.GetY(), 12, data, except)
 	}
 }
 

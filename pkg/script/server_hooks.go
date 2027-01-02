@@ -9,4 +9,8 @@ var (
 	ClaimDuelItemsFunc       func(player *actor.Player) bool
 	SendUpdateChangeItemFunc func(player *actor.Player, bagItem *actor.TItem)
 	SendChangeItemFailFunc   func(player *actor.Player)
+	SendPlayDiceFunc         func(player *actor.Player, npcID int32, count int, dice [10]byte, label string)
+	SendUseItemsFunc         func(player *actor.Player)
+	SendDelItemFunc          func(player *actor.Player, bagItem *actor.TItem)
+	ExecuteGMCommandFunc     func(player *actor.Player, cmd string) bool
 )

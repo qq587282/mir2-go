@@ -6,6 +6,7 @@ import (
 
 	"go.uber.org/zap"
 
+	"github.com/mir2go/mir2/pkg/game"
 	"github.com/mir2go/mir2/pkg/game/actor"
 	"github.com/mir2go/mir2/pkg/game/duel"
 	"github.com/mir2go/mir2/pkg/game/item"
@@ -35,6 +36,52 @@ func initDuelScriptHooks() {
 	npcscript.ClaimDuelItemsFunc = claimDuelItemsFor
 	npcscript.SendUpdateChangeItemFunc = sendUpdateChangeItemFor
 	npcscript.SendChangeItemFailFunc = sendChangeItemFailFor
+	npcscript.SendPlayDiceFunc = sendPlayDiceFor
+	npcscript.SendUseItemsFunc = sendUseItemsFor
+	npcscript.SendDelItemFunc = sendDelItemFor
+	npcscript.ExecuteGMCommandFunc = executeGMCommandFor
+}
+
+func sendPlayDiceFor(player *actor.Player, npcID int32, count int, dice [10]byte, label string) {
+	sess := findSession(player)
+	if sess == nil {
+		return
+	}
+	wl := &protocol.TMessageBodyWL{
+		LParam1: int32(uint32(dice[0]) | uint32(dice[1])<<8 | uint32(dice[2])<<16 | uint32(dice[3])<<24),
+		LParam2: int32(uint32(dice[4]) | uint32(dice[5])<<8 | uint32(dice[6])<<16 | uint32(dice[7])<<24),
+		LTag1:   int32(uint32(dice[8]) | uint32(dice[9])<<8),
+	}
+	msg := &protocol.TDefaultMessage{
+		Recog: npcID,
+		Ident: protocol.SM_PLAYDICE,
+		Param: uint16(count),
+	}
+	data := append(msg.Pack(), []byte(protocol.EncodeBuffer(wl.Pack()))...)
+	data = append(data, encodeTextBody(label)...)
+	sess.Send(network.EncodePacket(data))
+}
+
+func sendUseItemsFor(player *actor.Player) {
+	if sess := findSession(player); sess != nil {
+		sendUseItems(sess, player)
+	}
+}
+
+func sendDelItemFor(player *actor.Player, bagItem *actor.TItem) {
+	if sess := findSession(player); sess != nil {
+		sendDelItem(sess, bagItem)
+	}
+}
+
+func executeGMCommandFor(player *actor.Player, cmd string) bool {
+	if player == nil || cmd == "" {
+		return false
+	}
+	oldPermission := player.Permission
+	player.Permission = 10
+	defer func() { player.Permission = oldPermission }()
+	return game.DefaultCommandManager.Execute(player, cmd)
 }
 
 func saveDuelData() {

@@ -69,6 +69,10 @@ func loadMonsterGen() {
 }
 
 func broadcastToMap(mapName string, x, y, viewRange int, data []byte) {
+	broadcastToMapExcept(mapName, x, y, viewRange, data, nil)
+}
+
+func broadcastToMapExcept(mapName string, x, y, viewRange int, data []byte, except *actor.Player) {
 	if mapName == "" || len(data) == 0 {
 		return
 	}
@@ -80,6 +84,9 @@ func broadcastToMap(mapName string, x, y, viewRange int, data []byte) {
 
 	for _, sd := range Sessions {
 		if sd.Player == nil || sd.Session == nil {
+			continue
+		}
+		if except != nil && sd.Player == except {
 			continue
 		}
 		if sd.Player.MapName != mapName {
@@ -98,6 +105,130 @@ func broadcastToMap(mapName string, x, y, viewRange int, data []byte) {
 			sd.Session.Send(encoded)
 		}
 	}
+}
+
+// sendActionStatus 发送客户端动作应答（+GOOD/<tick> 或 +FAIL/<tick>），
+// 客户端据此释放 ActionLock 并同步预移动结果。
+func sendRawClientMessage(sess *network.GateSession, text string) {
+	if sess == nil || text == "" {
+		return
+	}
+	sess.Send(network.EncodeRawPacket([]byte(text)))
+}
+
+func sendActionStatus(sess *network.GateSession, ok bool) {
+	if sess == nil {
+		return
+	}
+	kind := "GOOD"
+	if !ok {
+		kind = "FAIL"
+	}
+	text := fmt.Sprintf("+%s/%d", kind, time.Now().UnixMilli()&0x7fffffff)
+	sendRawClientMessage(sess, text)
+}
+
+func sendWarriorMode(sess *network.GateSession, tag string) {
+	sendRawClientMessage(sess, fmt.Sprintf("%s/%d", tag, time.Now().UnixMilli()&0x7fffffff))
+}
+
+func handleWarriorSpell(sess *network.GateSession, player *actor.Player, magicID uint16, targetX, targetY, dir uint16) bool {
+	if player == nil || !skill.HasMagic(player, magicID) {
+		return false
+	}
+	magic := skill.DefaultMagicManager.GetMagic(magicID)
+	switch magicID {
+	case protocol.SKILL_THRUSTING:
+		player.UseThrusting = !player.UseThrusting
+		if player.UseThrusting {
+			sendWarriorMode(sess, "+LNG")
+		} else {
+			sendWarriorMode(sess, "+ULNG")
+		}
+		sendActionStatus(sess, true)
+		return true
+	case protocol.SKILL_BANWOL:
+		player.UseHalfMoon = !player.UseHalfMoon
+		if player.UseHalfMoon {
+			sendWarriorMode(sess, "+WID")
+		} else {
+			sendWarriorMode(sess, "+UWID")
+		}
+		sendActionStatus(sess, true)
+		return true
+	case protocol.SKILL_CROSSHALFMOON:
+		player.UseCrsHit = !player.UseCrsHit
+		if player.UseCrsHit {
+			sendWarriorMode(sess, "+CRS")
+		} else {
+			sendWarriorMode(sess, "+UCRS")
+		}
+		sendActionStatus(sess, true)
+		return true
+	case protocol.SKILL_FIRESWORD:
+		cost := int32(7)
+		if magic != nil && magic.DefSpell > 0 {
+			cost = int32(magic.DefSpell)
+		}
+		if player.MP < cost {
+			sendActionStatus(sess, false)
+			return true
+		}
+		sendWarriorMode(sess, "+FIR")
+		sendActionStatus(sess, true)
+		return true
+	case protocol.SKILL_TWINDRAKEBLADE:
+		cost := int32(10)
+		if magic != nil && magic.DefSpell > 0 {
+			cost = int32(magic.DefSpell)
+		}
+		if player.MP < cost {
+			sendActionStatus(sess, false)
+			return true
+		}
+		sendWarriorMode(sess, "+TWN")
+		sendActionStatus(sess, true)
+		return true
+	case protocol.SKILL_MOOTEBO:
+		d := byte(dir & 0x07)
+		curMap := getMap(player.MapName)
+		if curMap == nil {
+			return false
+		}
+		ox, oy := player.X, player.Y
+		for i := 0; i < 2; i++ {
+			nx, ny := frontPosition(player.X, player.Y, d)
+			if !curMap.CanWalk(nx, ny) {
+				break
+			}
+			player.SetX(nx)
+			player.SetY(ny)
+		}
+		player.SetDirection(d)
+		if player.X != ox || player.Y != oy {
+			broadcastActorAction(player, protocol.SM_RUSH, uint16(player.X), uint16(player.Y), uint16(d), player.ID)
+			syncPlayerView(sess, player, false)
+		}
+		sendActionStatus(sess, true)
+		return true
+	}
+	return false
+}
+
+func sendMoveFail(sess *network.GateSession, player *actor.Player) {
+	if sess == nil || player == nil {
+		return
+	}
+	msg := &protocol.TDefaultMessage{
+		Recog:  player.ID,
+		Ident:  protocol.SM_MOVEFAIL,
+		Param:  uint16(player.X),
+		Tag:    uint16(player.Y),
+		Series: uint16(player.Direction),
+	}
+	data := append(msg.Pack(), actorCharDescBody(player)...)
+	sess.Send(network.EncodePacket(data))
+	sendActionStatus(sess, false)
 }
 
 func sendPacketToActor(player *actor.Player, data []byte) {
@@ -213,7 +344,7 @@ func syncPlayerView(sess *network.GateSession, player *actor.Player, reset bool)
 	if sess == nil || player == nil {
 		return
 	}
-	m := MapMgr.GetMap(player.MapName)
+	m := getMap(player.MapName)
 	if m == nil {
 		return
 	}
@@ -359,6 +490,7 @@ func processGameTick() {
 	actor.GetHeroManager().ProcessAll()
 	pet.GetPetManager().ProcessAll()
 	respawnDeadPlayers()
+	processTimeRecall()
 
 	worldTick++
 	if worldTick%50 == 0 {
@@ -416,6 +548,22 @@ func refreshRankings() {
 	}
 }
 
+func processTimeRecall() {
+	now := time.Now()
+	for _, p := range PlayerMgr.GetAllPlayers() {
+		if p == nil || !p.TimeRecallEnabled || p.TimeRecallAt.IsZero() || now.Before(p.TimeRecallAt) {
+			continue
+		}
+		p.TimeRecallEnabled = false
+		if p.TimeRecallMap == "" {
+			continue
+		}
+		if sess := findSession(p); sess != nil {
+			spaceMovePlayer(sess, p, p.TimeRecallMap, p.TimeRecallX, p.TimeRecallY, false)
+		}
+	}
+}
+
 func respawnDeadPlayers() {
 	SessionsLock.RLock()
 	defer SessionsLock.RUnlock()
@@ -470,9 +618,12 @@ func initPlayerMagics(player *actor.Player) {
 }
 
 func broadcastSpell(player *actor.Player, magicID uint16, x, y int) {
+	if player == nil {
+		return
+	}
 	effect := uint16(0)
 	if magic := skill.DefaultMagicManager.GetMagic(magicID); magic != nil {
-		effect = uint16(magic.EffectType)
+		effect = uint16(magic.Effect)
 	}
 
 	msg := &protocol.TDefaultMessage{
@@ -487,9 +638,44 @@ func broadcastSpell(player *actor.Player, magicID uint16, x, y int) {
 	data = append(data, msg.Pack()...)
 	data = append(data, []byte(fmt.Sprintf("%d", magicID))...)
 
-	if actor.SendPacketToMap != nil {
-		actor.SendPacketToMap(player.MapName, player.X, player.Y, 12, data)
+	broadcastToMapExcept(player.MapName, player.X, player.Y, 12, data, player)
+}
+
+func broadcastMagicFire(player *actor.Player, magicID uint16, targetX, targetY int, target actor.Actor) {
+	if player == nil {
+		return
 	}
+	magic := skill.DefaultMagicManager.GetMagic(magicID)
+	if magic == nil {
+		return
+	}
+	series := uint16(uint8(magic.EffectType)) | uint16(magic.Effect)<<8
+	var targetID int32
+	if target != nil {
+		targetID = target.GetID()
+	}
+	msg := &protocol.TDefaultMessage{
+		Recog:  player.ID,
+		Ident:  protocol.SM_MAGICFIRE,
+		Param:  uint16(targetX),
+		Tag:    uint16(targetY),
+		Series: series,
+	}
+	var buf [4]byte
+	binary.LittleEndian.PutUint32(buf[:], uint32(targetID))
+	data := append(msg.Pack(), []byte(protocol.EncodeBuffer(buf[:]))...)
+	broadcastToMap(player.MapName, player.X, player.Y, 12, data)
+}
+
+func broadcastMagicFireFail(player *actor.Player) {
+	if player == nil {
+		return
+	}
+	msg := &protocol.TDefaultMessage{
+		Recog: player.ID,
+		Ident: protocol.SM_MAGICFIRE_FAIL,
+	}
+	broadcastToMap(player.MapName, player.X, player.Y, 12, msg.Pack())
 }
 
 func sendMagicList(sess *network.GateSession, player *actor.Player) {
@@ -547,7 +733,8 @@ func toProtocolMagic(m *skill.TMagic) protocol.TMagic {
 		MaxPower:    m.MaxPower,
 		DefMaxPower: m.DefMaxPower,
 	}
-	copy(pm.MagicName[:], m.MagicName)
+	protocol.SetPascalString(pm.MagicName[:], m.MagicName)
+	protocol.SetPascalString(pm.Descr[:], m.Description)
 	return pm
 }
 
@@ -1416,17 +1603,35 @@ func handleHit(sess *network.GateSession, sd *SessionData, x, y, dir uint16) {
 	if targetID := frontTargetID(sd.Player); targetID != 0 {
 		attackTarget(sd.Player, targetID)
 	}
+	sendActionStatus(sess, true)
 }
 
 var skillHitMessages = map[uint16]uint16{
-	protocol.CM_HEAVYHIT: protocol.SM_HEAVYHIT,
-	protocol.CM_BIGHIT:   protocol.SM_BIGHIT,
-	protocol.CM_POWERHIT: protocol.SM_POWERHIT,
-	protocol.CM_LONGHIT:  protocol.SM_LONGHIT,
-	protocol.CM_WIDEHIT:  protocol.SM_WIDEHIT,
-	protocol.CM_FIREHIT:  protocol.SM_FIREHIT,
-	protocol.CM_CRSHIT:   protocol.SM_CRSHIT,
-	protocol.CM_TWINHIT:  protocol.SM_TWINHIT,
+	protocol.CM_HEAVYHIT:       protocol.SM_HEAVYHIT,
+	protocol.CM_BIGHIT:         protocol.SM_BIGHIT,
+	protocol.CM_POWERHIT:       protocol.SM_POWERHIT,
+	protocol.CM_FATALHIT:       protocol.SM_FATALHIT,
+	protocol.CM_MANAHIT:        protocol.SM_MANAHIT,
+	protocol.CM_LONGHIT:        protocol.SM_LONGHIT,
+	protocol.CM_WIDEHIT:        protocol.SM_WIDEHIT,
+	protocol.CM_FIREHIT:        protocol.SM_FIREHIT,
+	protocol.CM_CRSHIT:         protocol.SM_CRSHIT,
+	protocol.CM_DOUBLESLASHHIT: protocol.SM_DOUBLESLASHHIT,
+	protocol.CM_TWINHIT:        protocol.SM_TWINHIT,
+	protocol.CM_PHHIT:          protocol.SM_PKHIT,
+	protocol.CM_PKHIT:          protocol.SM_PKHIT,
+	protocol.CM_KTHIT:          protocol.SM_KTHIT,
+	protocol.CM_ZRJFHIT:        protocol.SM_ZRJFHIT,
+	protocol.CM_60HIT:          protocol.SM_60HIT,
+	protocol.CM_61HIT:          protocol.SM_61HIT,
+	protocol.CM_62HIT:          protocol.SM_62HIT,
+	protocol.CM_63HIT:          protocol.SM_63HIT,
+	protocol.CM_64HIT:          protocol.SM_64HIT,
+	protocol.CM_65HIT:          protocol.SM_65HIT,
+	protocol.CM_100HIT:         protocol.SM_100HIT,
+	protocol.CM_101HIT:         protocol.SM_101HIT,
+	protocol.CM_102HIT:         protocol.SM_102HIT,
+	protocol.CM_103HIT:         protocol.SM_103HIT,
 }
 
 func handleSkillHit(sess *network.GateSession, sd *SessionData, ident, x, y, dir uint16) {
@@ -1444,11 +1649,13 @@ func handleSkillHit(sess *network.GateSession, sd *SessionData, ident, x, y, dir
 
 	targetID := frontTargetID(sd.Player)
 	if attackMeleeSkill(sd.Player, ident, uint16(targetID)) {
+		sendActionStatus(sess, true)
 		return
 	}
 	if targetID != 0 {
 		attackTarget(sd.Player, targetID)
 	}
+	sendActionStatus(sess, true)
 }
 
 func handleSitDown(sess *network.GateSession, sd *SessionData, x, y, dir uint16) {
@@ -1457,6 +1664,7 @@ func handleSitDown(sess *network.GateSession, sd *SessionData, x, y, dir uint16)
 	}
 	sd.Player.SetDirection(byte(dir & 0x07))
 	broadcastMessage(sd.Player, protocol.SM_SITDOWN, x, y, dir&0x07, sd.Player.ID)
+	sendActionStatus(sess, true)
 }
 
 func handleSoftClose(sess *network.GateSession, sd *SessionData) {
@@ -1745,10 +1953,15 @@ func handleSpell(sess *network.GateSession, sd *SessionData, param, tag, series 
 	targetX := int(xFromRecog(recog))
 	targetY := int(yFromRecog(recog))
 	targetID := int32(uint32(param) | uint32(series)<<16)
+	var targetActor actor.Actor
 	if targetID != 0 {
-		if target := findActorAnywhere(player.MapName, targetID); target != nil {
-			targetX, targetY = target.GetX(), target.GetY()
+		targetActor = findActorAnywhere(player.MapName, targetID)
+		if targetActor != nil {
+			targetX, targetY = targetActor.GetX(), targetActor.GetY()
 		}
+	}
+	if targetActor == nil {
+		targetActor = findActorAt(player.MapName, targetX, targetY)
 	}
 
 	logger.Debug("Player cast spell",
@@ -1761,16 +1974,26 @@ func handleSpell(sess *network.GateSession, sd *SessionData, param, tag, series 
 
 	if !player.CanCast() {
 		sendSystemMessage(sess, "当前状态无法施法")
+		broadcastMagicFireFail(player)
+		sendActionStatus(sess, false)
+		return
+	}
+
+	if handleWarriorSpell(sess, player, magicID, uint16(targetX), uint16(targetY), uint16(targetX&0x07)) {
 		return
 	}
 
 	if !skill.GetMagicSystem().Cast(player, magicID, targetX, targetY) {
+		broadcastMagicFireFail(player)
+		sendActionStatus(sess, false)
 		return
 	}
 
 	broadcastSpell(player, magicID, targetX, targetY)
+	broadcastMagicFire(player, magicID, targetX, targetY, targetActor)
 	sendHealth(sess, player)
 	triggerMagic(player)
+	sendActionStatus(sess, true)
 }
 
 func handleGameCommand(player *actor.Player, msg string) bool {

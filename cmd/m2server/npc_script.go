@@ -109,7 +109,13 @@ func runNPCScript(sess *network.GateSession, sd *SessionData, script *npcscript.
 		npcID = sd.NPC.ID
 		npcName = sd.NPC.Name
 	}
+	ctx.NPCID = npcID
 	ctx.NPCName = npcName
+	if sd.NPC != nil {
+		ctx.NPCMap = sd.NPC.MapName
+		ctx.NPCX = sd.NPC.X
+		ctx.NPCY = sd.NPC.Y
+	}
 
 	engine := npcscript.NewScriptEngine()
 	if err := engine.RunScriptAt(script, ctx, label); err != nil {

@@ -3,6 +3,7 @@ package skill
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 )
 
@@ -106,6 +107,15 @@ func TestLoadMagicsFromText(t *testing.T) {
 	heal := mm.GetMagic(2)
 	if heal == nil || heal.EffectType != EFFECT_NONE {
 		t.Fatalf("unexpected heal magic: %+v", heal)
+	}
+}
+
+func TestParseEffectTypePreservesNumericType(t *testing.T) {
+	for n := 0; n <= 15; n++ {
+		want := SkillEffect(n)
+		if got := parseEffectType(strconv.Itoa(n)); got != want {
+			t.Fatalf("parseEffectType(%q) = %d, want %d", strconv.Itoa(n), got, want)
+		}
 	}
 }
 

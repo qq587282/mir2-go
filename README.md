@@ -1419,6 +1419,25 @@ mklink /J D:\code\mir2-go\maps "G:\...\Mir200\Map"
 - **物品升级脚本**：支持 `CHANGEITEMNEWADDVALUE`、`CHANGEITEMS`、`MOV`/`MOVR`/`INC`/`DEC`、`<$STR(S01)>` 变量替换；`CM_SENDCHANGEITEM` 记录选中物品，动作完成后通过 `SM_SENDCHANGEITEM_OK` 返回更新后的 `TClientItem`
 - 新增视野同步、决斗地图与脚本命令回归测试
 
+## 动作应答与技能特效修复 (2027-01-02)
+
+- **动作应答**：移动/转身/攻击/技能/骑马等动作后回发 `+GOOD/<tick>`，失败回发 `+FAIL/<tick>`；RunGate 支持原始文本帧转发，客户端 `ActionLock` 可正常释放，修复动作后长时间无法继续移动/施法
+- **移动失败**：`SM_MOVEFAIL` 补齐当前坐标、方向与 `TCharDesc` body，并发送 `+FAIL` 释放客户端预移动状态
+- **技能特效**：`SM_SPELL` 仅广播给其他玩家，`Series` 改为技能 `Effect`；新增 `SM_MAGICFIRE`（目标坐标、EffectType/Effect、目标 Recog）与 `SM_MAGICFIRE_FAIL`，客户端施法动画不再等待超时，特效可正常触发
+- **技能表加载**：修复 `Magic.txt` 数值 `EffectType` 被折叠为 0 的问题（保留 0..10 原始类型）；技能名与描述按 Pascal 短字符串打包，客户端技能列表与 EffectType=0 判断恢复正常
+- **战士技能**：支持刺杀/半月/烈火/双龙斩/野蛮冲撞等开启切换与原始状态指令（`+LNG`/`+WID`/`+CRS`/`+FIR`/`+TWN`），补齐 `SM_*HIT` 广播映射
+- e2e 动作/技能检查同步更新（`CM_SPELL` 验证 `SM_MAGICFIRE`）
+
+## NPC 脚本扩展与定时传送 (2027-01-02)
+
+- **新增条件**：`EQUAL`、`LARGE`、`SMALL`、`GENDER`、`HOUR`、`MIN`、`UNIT`、`ISTAKEITEM`、`CHECKGROUPJOBBALANCE`，并支持 `#IF` 多条件行与内联条件正确分段
+- **脚本变量**：`PARAM1/PARAM2/PARAM3` 上下文参数，供 `MONGEN` 指定地图与坐标范围
+- **新增动作**：`RESET` 批量清任务标记、`MONGEN` 按模板刷怪、`MONCLEAR` 清空地图怪物、`MAP` 随机传送、`TAKEW` 扣除穿戴装备、`PLAYDICE` 发送骰子界面并等待客户端回调、`GMEXECUTE` 以 GM 权限执行命令、`TAKECHECKITEM` 删除最近检查的物品
+- **定时传送**：`TIMERECALL`/`BREAKTIMERECALL` 记录当前位置与到期时间，到期自动传送回记录点
+- **召回地图**：`RECALLMAP` 将指定地图玩家召回 NPC 所在地图
+- **GM 命令**：新增 `@Realive [玩家]`，可复活指定玩家并同步血量
+- 新增 `pkg/script/script_extra_test.go` 覆盖新增条件/动作与传送
+
 ## 许可证
 
 MIT License - 详见 [LICENSE](LICENSE) 文件

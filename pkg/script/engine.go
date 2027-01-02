@@ -183,6 +183,13 @@ var scriptCommands = map[string]bool{
 	"MOV": true, "MOVR": true, "INC": true, "DEC": true,
 	"GETDUELMAP": true, "CLEARDUELMAP": true, "GETDUELITEMS": true,
 	"CHANGEITEMS": true, "CHANGEITEMNEWADDVALUE": true, "LOCK": true, "UNLOCK": true,
+	"EQUAL": true, "LARGE": true, "SMALL": true, "GENDER": true, "HOUR": true, "MIN": true,
+	"RESET": true, "PARAM1": true, "PARAM2": true, "PARAM3": true,
+	"MONGEN": true, "MONCLEAR": true, "MAP": true,
+	"TIMERECALL": true, "BREAKTIMERECALL": true, "RECALLMAP": true,
+	"TAKEW": true, "PLAYDICE": true, "GMEXECUTE": true, "TAKECHECKITEM": true,
+	"ISTAKEITEM": true, "CHECKUNIT": true, "CHECKGROUPJOBBALANCE": true,
+	"SUM": true, "OPENUSERMARKET": true, "STARTTAKEGOLD": true,
 }
 
 func isScriptCommand(line string) bool {
@@ -493,6 +500,25 @@ func parseButtonLine(line string) []string {
 	return buttons
 }
 
+var conditionKeywords = map[string]bool{
+	"EQUAL": true, "LARGE": true, "SMALL": true, "GENDER": true, "HOUR": true, "MIN": true,
+	"DAYTIME": true, "DAYOFWEEK": true, "ISADMIN": true, "HAVEHERO": true, "GETDUELMAP": true,
+	"CMPVAR": true, "ISTAKEITEM": true, "RANDOM": true, "CHECK": true,
+	"CHECKGROUPJOBBALANCE": true, "UNIT": true,
+}
+
+func isConditionKeyword(token string) bool {
+	token = strings.ToUpper(strings.TrimPrefix(strings.TrimSpace(token), "!"))
+	if _, rest, ok := splitTargetPrefix(token); ok {
+		token = rest
+	}
+	token = strings.TrimPrefix(token, "!")
+	if conditionKeywords[token] {
+		return true
+	}
+	return strings.HasPrefix(token, "CHECK") || strings.HasPrefix(token, "RANDOM")
+}
+
 // isConditionLine 判断一行是否为 `#IF` 后的条件行。
 func isConditionLine(line string) bool {
 	line = strings.TrimSpace(line)
@@ -509,7 +535,7 @@ func isConditionLine(line string) bool {
 	if first == "and" || first == "or" {
 		return true
 	}
-	return strings.HasPrefix(first, "check") || strings.HasPrefix(first, "random") || first == "getduelmap"
+	return isConditionKeyword(fields[0])
 }
 
 func (se *ScriptEngine) parseConditions(condStr string) []Condition {
@@ -521,9 +547,12 @@ func (se *ScriptEngine) parseConditions(condStr string) []Condition {
 	}
 
 	parts := strings.Fields(condStr)
-
-	for i := 0; i < len(parts); i++ {
+	for i := 0; i < len(parts); {
 		token := strings.ToUpper(parts[i])
+		if token == "AND" || token == "OR" {
+			i++
+			continue
+		}
 		cond := Condition{Type: token}
 		if target, rest, ok := splitTargetPrefix(token); ok {
 			cond.Target = target
@@ -533,15 +562,15 @@ func (se *ScriptEngine) parseConditions(condStr string) []Condition {
 			cond.Negated = true
 			cond.Type = strings.TrimPrefix(cond.Type, "!")
 		}
-
 		i++
-		for i < len(parts) && !strings.HasPrefix(parts[i], "CHECK") &&
-			parts[i] != "AND" && parts[i] != "OR" {
+		for i < len(parts) {
+			upper := strings.ToUpper(parts[i])
+			if upper == "AND" || upper == "OR" || isConditionKeyword(parts[i]) {
+				break
+			}
 			cond.Params = append(cond.Params, parts[i])
 			i++
 		}
-		i--
-
 		conditions = append(conditions, cond)
 	}
 

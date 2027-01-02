@@ -194,8 +194,9 @@ func TestHandleHorseRunRequiresHorse(t *testing.T) {
 	if player.X != 10 {
 		t.Fatal("player without horse should not move")
 	}
-	if len(receivePackets(ch)) != 0 {
-		t.Fatal("no broadcast expected without horse")
+	pkts := receivePackets(ch)
+	if len(pkts) == 0 {
+		t.Fatal("expected action failure response without horse")
 	}
 }
 

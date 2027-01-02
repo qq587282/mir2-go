@@ -271,6 +271,16 @@ type Player struct {
 	SeriesSpell    bool
 	SeriesNextTick time.Time
 
+	UseThrusting bool
+	UseHalfMoon  bool
+	UseCrsHit    bool
+
+	TimeRecallEnabled bool
+	TimeRecallMap     string
+	TimeRecallX       int
+	TimeRecallY       int
+	TimeRecallAt      time.Time
+
 	VisibleActors map[int32]struct{}
 	VisibleItems  map[int32]struct{}
 	VisibleDoors  map[uint32]struct{}
@@ -843,6 +853,9 @@ var SendGoldChanged func(player *Player, gold int32)
 
 // SendUserCastle 由服务端注入，用于同步沙巴克徽记。
 var SendUserCastle func(player *Player, castleType byte)
+
+// SendHealthChanged 由服务端注入，用于同步玩家 HP/MP 变化。
+var SendHealthChanged func(player *Player)
 
 // OnPlayerLevelUp 由服务端注入，用于触发升级脚本（QFunction @PlayLevelUp）。
 var OnPlayerLevelUp func(player *Player)

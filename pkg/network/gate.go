@@ -316,6 +316,16 @@ func EncodePacket(data []byte) []byte {
 	return packet
 }
 
+// EncodeRawPacket 发送不经过 TDefaultMessage 编码的原始文本帧（如 +GOOD/<tick>）。
+func EncodeRawPacket(data []byte) []byte {
+	length := uint16(len(data)) | 0x8000
+	packet := make([]byte, 6+len(data))
+	binary.LittleEndian.PutUint32(packet[0:4], protocol.RUNGATECODE)
+	binary.LittleEndian.PutUint16(packet[4:6], length)
+	copy(packet[6:], data)
+	return packet
+}
+
 func DecodeMessages(buffer []byte) [][]byte {
 	var messages [][]byte
 	pos := 0

@@ -147,11 +147,12 @@ func handleHorseRun(sess *network.GateSession, sd *SessionData, x, y, dir uint16
 
 	player := sd.Player
 	if !player.OnHorse {
+		sendActionStatus(sess, false)
 		return
 	}
 
 	if !player.CanMove() {
-		sendMessage(sess, protocol.SM_MOVEFAIL, x, y, 0, player.ID)
+		sendMoveFail(sess, player)
 		return
 	}
 
@@ -159,13 +160,15 @@ func handleHorseRun(sess *network.GateSession, sd *SessionData, x, y, dir uint16
 		return
 	}
 	if m := getMap(player.MapName); m == nil || !m.CanWalk(int(x), int(y)) {
-		sendMessage(sess, protocol.SM_MOVEFAIL, x, y, 0, player.ID)
+		sendMoveFail(sess, player)
 		return
 	}
 	player.X = int(x)
 	player.Y = int(y)
 	player.Direction = byte(dir & 0x07)
 	broadcastActorAction(player, protocol.SM_HORSERUN, x, y, dir&0x07, player.ID)
+	syncPlayerView(sess, player, false)
+	sendActionStatus(sess, true)
 }
 
 // handleSpeedHackUser 处理 CM_SPEEDHACKUSER：记录并断开可疑客户端。

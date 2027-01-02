@@ -122,14 +122,27 @@ func (mm *MagicManager) LoadMagicsFromText(path string) error {
 }
 
 func parseEffectType(s string) SkillEffect {
-	switch strings.ToUpper(strings.TrimSpace(s)) {
-	case "1", "FIRE":
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return EFFECT_NONE
+	}
+	if n, err := strconv.Atoi(s); err == nil {
+		if n < 0 {
+			return EFFECT_NONE
+		}
+		if n > 255 {
+			n = 255
+		}
+		return SkillEffect(n)
+	}
+	switch strings.ToUpper(s) {
+	case "FIRE":
 		return EFFECT_FIRE
-	case "2", "ICE":
+	case "ICE":
 		return EFFECT_ICE
-	case "3", "LIGHTNING":
+	case "LIGHTNING":
 		return EFFECT_LIGHTNING
-	case "4", "WIND":
+	case "WIND":
 		return EFFECT_WIND
 	}
 	return EFFECT_NONE
