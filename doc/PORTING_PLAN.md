@@ -999,4 +999,14 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
 | --- | --- |
 | `PlugIn.pas` | `LoadLibrary` 加载 Pascal 编译插件 DLL，源码树无 DLL，Go 无法复用该 ABI |
 | `g_ManageNPC` 会员系统 | `@Member`/`@Login` 为商业化会员功能，客户端无入口 |
-| `@ChangeItems`/`@AIStart`/`@AIStop`/`@GotoDuelMap` | 依赖物品交换、个人机器人、决斗地图等未实现子系统 |
+| `@AIStart`/`@AIStop` | 依赖个人机器人（`TAIPlayObject`）寻路托管，本移植未实现 |
+
+## 57. 视野同步 / 决斗地图 / 物品升级脚本（已完成）
+
+- 玩家视野增量同步：`VisibleActors`/`VisibleItems`/`VisibleDoors` 记录当前视野，行走/奔跑发送新进入对象的 `SM_TURN`+`SM_USERNAME` 与离开对象的 `SM_DISAPPEAR`；地面物品只同步 12 格内并处理 `SM_ITEMSHOW`/`SM_ITEMHIDE`；门状态同步 `SM_OPENDOOR_OK`/`SM_CLOSEDOOR`
+- `spaceMovePlayer` 修复为 `SM_CHANGEMAP` 并广播旧图消失/新图出现、同步对象与血量
+- `GameMap.Dueling/DuelTick` 与 `MapManager.GetDuelMap` 实现决斗地图预约/释放
+- 脚本命令：`GETDUELMAP`（条件+动作）、`CLEARDUELMAP`、`GETDUELITEMS`、`CHANGEITEMNEWADDVALUE`、`CHANGEITEMS`、`MOV`/`MOVR`/`INC`/`DEC`、`LOCK`/`UNLOCK`（兼容忽略）；支持 `<$STR(S01)>` 变量替换
+- 决斗确认要求空闲 `DUEL` 地图（无地图时提示并取消），确认后触发 `@GotoDuelMap`；死亡结算先 `Defeat` 再触发 `@Victory`/`@Defeat`，`GETDUELITEMS` 按源码由胜者领取押金与物品（背包满掉地）
+- `CM_SENDCHANGEITEM` 记录 `UpgradeItemIndex`/`UpgradeItemName`，物品脚本更新后发送 `SM_SENDCHANGEITEM_OK` + `TClientItem`
+- 新增 `cmd/m2server/view_sync_test.go`、`pkg/script/duel_actions_test.go` 与决斗地图单测

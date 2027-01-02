@@ -385,6 +385,8 @@ func handleChangeItem(sess *network.GateSession, sd *SessionData, recog int32, p
 	player := sd.Player
 	makeIndex := makeLong(param, tag)
 	itemName := strings.TrimSpace(decodeClientText(body))
+	player.UpgradeItemIndex = 0
+	player.UpgradeItemName = ""
 
 	var bagItem *actor.TItem
 	for _, it := range player.BagItems {
@@ -419,6 +421,8 @@ func handleChangeItem(sess *network.GateSession, sd *SessionData, recog int32, p
 	}
 
 	sd.NPC = np
+	player.UpgradeItemIndex = makeIndex
+	player.UpgradeItemName = attr.Name
 	runNPCScript(sess, sd, script, "@ChangeItems")
 }
 

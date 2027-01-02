@@ -173,93 +173,181 @@ func buildUserNamePacket(recog int32, name string, color uint16) []byte {
 	return append(msg.Pack(), encodeTextBody(name)...)
 }
 
-func sendMapObjects(sess *network.GateSession, player *actor.Player) {
+const actorViewRange = 12
+
+func viewDistanceOK(ax, ay, bx, by int) bool {
+	dx := ax - bx
+	if dx < 0 {
+		dx = -dx
+	}
+	dy := ay - by
+	if dy < 0 {
+		dy = -dy
+	}
+	return dx <= actorViewRange && dy <= actorViewRange
+}
+
+func viewDoorKey(x, y int) uint32 {
+	return uint32(uint16(x))<<16 | uint32(uint16(y))
+}
+
+func buildItemShowPacket(drop *item.ItemDrop) []byte {
+	name, looks := "", uint16(0)
+	if attr := item.GetItemByIndex(int(drop.Item.Index)); attr != nil {
+		name, looks = attr.Name, attr.Looks
+	} else {
+		name = drop.Item.Name
+	}
+
+	msg := &protocol.TDefaultMessage{
+		Ident:  protocol.SM_ITEMSHOW,
+		Recog:  drop.MakeIndex,
+		Param:  uint16(drop.X),
+		Tag:    uint16(drop.Y),
+		Series: looks,
+	}
+	return append(msg.Pack(), encodeTextBody(name)...)
+}
+
+func syncPlayerView(sess *network.GateSession, player *actor.Player, reset bool) {
+	if sess == nil || player == nil {
+		return
+	}
 	m := MapMgr.GetMap(player.MapName)
 	if m == nil {
 		return
 	}
 
+	if reset || player.VisibleActors == nil {
+		player.VisibleActors = make(map[int32]struct{})
+	}
+	if reset || player.VisibleItems == nil {
+		player.VisibleItems = make(map[int32]struct{})
+	}
+	if reset || player.VisibleDoors == nil {
+		player.VisibleDoors = make(map[uint32]struct{})
+	}
+
+	oldActors := player.VisibleActors
+	newActors := make(map[int32]struct{})
+
 	for _, obj := range m.GetPlayers() {
 		other, ok := obj.(*actor.Player)
-		if !ok || other == nil || other.ID == player.ID || !other.Alive {
+		if !ok || other == nil || other.ID == player.ID || !other.Alive || !viewDistanceOK(other.X, other.Y, player.X, player.Y) {
 			continue
 		}
-		if abs(other.X-player.X) > 12 || abs(other.Y-player.Y) > 12 {
-			continue
+		newActors[other.ID] = struct{}{}
+		if _, visible := oldActors[other.ID]; reset || !visible {
+			sess.Send(network.EncodePacket(buildPlayerAppearPacket(other)))
+			sess.Send(network.EncodePacket(buildUserNamePacket(other.ID, other.Name, 0)))
 		}
-		sess.Send(network.EncodePacket(buildPlayerAppearPacket(other)))
-		sess.Send(network.EncodePacket(buildUserNamePacket(other.ID, other.Name, 0)))
 	}
 
 	for _, obj := range m.GetMonsters() {
 		mon, ok := obj.(*actor.TMonster)
-		if !ok || !mon.Alive {
+		if !ok || mon == nil || !mon.Alive || !viewDistanceOK(mon.X, mon.Y, player.X, player.Y) {
 			continue
 		}
-		if abs(mon.X-player.X) > 12 || abs(mon.Y-player.Y) > 12 {
-			continue
+		newActors[mon.ID] = struct{}{}
+		if _, visible := oldActors[mon.ID]; reset || !visible {
+			sess.Send(network.EncodePacket(buildActorAppearPacket(mon)))
+			sess.Send(network.EncodePacket(buildUserNamePacket(mon.ID, mon.Name, 0)))
 		}
-		sess.Send(network.EncodePacket(buildActorAppearPacket(mon)))
-		sess.Send(network.EncodePacket(buildUserNamePacket(mon.ID, mon.Name, 0)))
 	}
 
 	for _, obj := range m.GetNPCs() {
 		np, ok := obj.(*npc.TNormNpc)
-		if !ok || np == nil {
+		if !ok || np == nil || !viewDistanceOK(np.X, np.Y, player.X, player.Y) {
 			continue
 		}
-		if abs(np.X-player.X) > 12 || abs(np.Y-player.Y) > 12 {
-			continue
+		newActors[np.ID] = struct{}{}
+		if _, visible := oldActors[np.ID]; reset || !visible {
+			sess.Send(network.EncodePacket(buildNPCAppearPacket(np)))
+			sess.Send(network.EncodePacket(buildUserNamePacket(np.ID, np.Name, 0)))
 		}
-		sess.Send(network.EncodePacket(buildNPCAppearPacket(np)))
-		sess.Send(network.EncodePacket(buildUserNamePacket(np.ID, np.Name, 0)))
 	}
 
 	for _, obj := range m.GetHeroes() {
 		hero, ok := obj.(*actor.Hero)
-		if !ok || !hero.Alive {
+		if !ok || hero == nil || !hero.Alive || !viewDistanceOK(hero.X, hero.Y, player.X, player.Y) {
 			continue
 		}
-		if abs(hero.X-player.X) > 12 || abs(hero.Y-player.Y) > 12 {
-			continue
+		newActors[hero.ID] = struct{}{}
+		if _, visible := oldActors[hero.ID]; reset || !visible {
+			sendHeroLogon(sess, hero)
 		}
-		sendHeroLogon(sess, hero)
 	}
 
+	if !reset {
+		for id := range oldActors {
+			if _, visible := newActors[id]; visible {
+				continue
+			}
+			hide := &protocol.TDefaultMessage{Ident: protocol.SM_DISAPPEAR, Recog: id}
+			sess.Send(network.EncodePacket(hide.Pack()))
+		}
+	}
+	player.VisibleActors = newActors
+
+	oldItems := player.VisibleItems
+	newItems := make(map[int32]struct{})
 	for _, drop := range item.DefaultItemManager.GetMapItems(player.MapName, 0, 0) {
-		if drop == nil || drop.Item == nil {
+		if drop == nil || drop.Item == nil || !viewDistanceOK(drop.X, drop.Y, player.X, player.Y) {
 			continue
 		}
-		name, looks := "", uint16(0)
-		if attr := item.GetItemByIndex(int(drop.Item.Index)); attr != nil {
-			name, looks = attr.Name, attr.Looks
-		} else {
-			name = drop.Item.Name
+		newItems[drop.MakeIndex] = struct{}{}
+		if _, visible := oldItems[drop.MakeIndex]; reset || !visible {
+			sess.Send(network.EncodePacket(buildItemShowPacket(drop)))
 		}
-
-		msg := &protocol.TDefaultMessage{
-			Ident:  protocol.SM_ITEMSHOW,
-			Recog:  drop.MakeIndex,
-			Param:  uint16(drop.X),
-			Tag:    uint16(drop.Y),
-			Series: looks,
-		}
-		data := append(msg.Pack(), encodeTextBody(name)...)
-		sess.Send(network.EncodePacket(data))
 	}
+	if !reset {
+		for makeIndex := range oldItems {
+			if _, visible := newItems[makeIndex]; visible {
+				continue
+			}
+			hide := &protocol.TDefaultMessage{Ident: protocol.SM_ITEMHIDE, Recog: makeIndex}
+			sess.Send(network.EncodePacket(hide.Pack()))
+		}
+	}
+	player.VisibleItems = newItems
 
+	oldDoors := player.VisibleDoors
+	newDoors := make(map[uint32]struct{})
 	for _, cell := range m.GetOpenDoorCells() {
-		if abs(cell[0]-player.X) > 12 || abs(cell[1]-player.Y) > 12 {
+		if !viewDistanceOK(cell[0], cell[1], player.X, player.Y) {
 			continue
 		}
-		msg := &protocol.TDefaultMessage{
-			Ident: protocol.SM_OPENDOOR_OK,
-			Param: uint16(cell[0]),
-			Tag:   uint16(cell[1]),
+		key := viewDoorKey(cell[0], cell[1])
+		newDoors[key] = struct{}{}
+		if _, visible := oldDoors[key]; reset || !visible {
+			msg := &protocol.TDefaultMessage{
+				Ident: protocol.SM_OPENDOOR_OK,
+				Param: uint16(cell[0]),
+				Tag:   uint16(cell[1]),
+			}
+			sess.Send(network.EncodePacket(msg.Pack()))
 		}
-		sess.Send(network.EncodePacket(msg.Pack()))
 	}
+	if !reset {
+		for key := range oldDoors {
+			if _, visible := newDoors[key]; visible {
+				continue
+			}
+			x := int(uint16(key >> 16))
+			y := int(uint16(key & 0xFFFF))
+			msg := &protocol.TDefaultMessage{
+				Ident: protocol.SM_CLOSEDOOR,
+				Param: uint16(x),
+				Tag:   uint16(y),
+			}
+			sess.Send(network.EncodePacket(msg.Pack()))
+		}
+	}
+	player.VisibleDoors = newDoors
+}
 
+func sendMapObjects(sess *network.GateSession, player *actor.Player) {
+	syncPlayerView(sess, player, true)
 	sendStoreStates(sess, player)
 }
 

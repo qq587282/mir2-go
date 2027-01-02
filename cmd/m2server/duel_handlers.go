@@ -11,6 +11,7 @@ import (
 	"github.com/mir2go/mir2/pkg/game/item"
 	"github.com/mir2go/mir2/pkg/network"
 	"github.com/mir2go/mir2/pkg/protocol"
+	npcscript "github.com/mir2go/mir2/pkg/script"
 )
 
 const (
@@ -25,6 +26,15 @@ func initDuelEngine() {
 	if err := duelEngine.Load(); err != nil {
 		logger.Warn("Failed to load duel data", zap.Error(err))
 	}
+	initDuelScriptHooks()
+}
+
+func initDuelScriptHooks() {
+	npcscript.ResolveDuelMapFunc = resolveDuelMapFor
+	npcscript.ClearDuelMapFunc = clearDuelMapFor
+	npcscript.ClaimDuelItemsFunc = claimDuelItemsFor
+	npcscript.SendUpdateChangeItemFunc = sendUpdateChangeItemFor
+	npcscript.SendChangeItemFailFunc = sendChangeItemFailFor
 }
 
 func saveDuelData() {
@@ -324,6 +334,14 @@ func handleDuelEnd(sess *network.GateSession, sd *SessionData) {
 		owner, rival = partner, player
 	}
 
+	if MapMgr == nil || MapMgr.GetDuelMap() == nil {
+		msg := "No Map available, please wait and try again."
+		sendSystemMessage(sess, msg)
+		sendSystemMessageToPlayer(partner, msg)
+		cancelDuel(player)
+		return
+	}
+
 	engine := getDuelEngine()
 	if !engine.Add(owner.Name, rival.Name, owner.DuelGold, rival.DuelGold) {
 		cancelDuel(player)
@@ -347,6 +365,8 @@ func handleDuelEnd(sess *network.GateSession, sd *SessionData) {
 	player.DuelLastTick = time.Now()
 	partner.DuelLastTick = time.Now()
 
+	_, _ = resolveDuelMapFor(player)
+
 	sendMessage(sess, protocol.SM_DUELSUCCESS, 0, 0, 0, 0)
 	if partnerSess := findSession(partner); partnerSess != nil {
 		sendMessage(partnerSess, protocol.SM_DUELSUCCESS, 0, 0, 0, 0)
@@ -355,10 +375,174 @@ func handleDuelEnd(sess *network.GateSession, sd *SessionData) {
 	sendSystemMessage(sess, "决斗开始")
 	sendSystemMessageToPlayer(partner, "决斗开始")
 
+	triggerDuelMap(player)
+	triggerDuelMap(partner)
+
 	logger.Info("Duel started",
 		zap.String("owner", owner.Name),
 		zap.String("rival", rival.Name),
 	)
+}
+
+func triggerDuelMap(player *actor.Player) {
+	if player == nil {
+		return
+	}
+	runTrigger(player, "@GotoDuelMap")
+}
+
+func playerHomeTarget() (string, int, int) {
+	mapName, x, y := "0", 300, 500
+	if cfg != nil {
+		if cfg.M2Server.HomeMap != "" {
+			mapName = cfg.M2Server.HomeMap
+		}
+		if cfg.M2Server.HomeX > 0 {
+			x = cfg.M2Server.HomeX
+		}
+		if cfg.M2Server.HomeY > 0 {
+			y = cfg.M2Server.HomeY
+		}
+	}
+	return mapName, x, y
+}
+
+func resolveDuelMapFor(player *actor.Player) (string, bool) {
+	if player == nil {
+		return "", false
+	}
+	if player.DuelMapName != "" {
+		if m := getMap(player.DuelMapName); m != nil && m.Flag.DUEL && m.Dueling {
+			if partner := player.DuelCreat; partner != nil && partner.DuelMapName == "" {
+				partner.DuelMapName = m.MapName
+			}
+			return m.MapName, true
+		}
+	}
+	if m := getMap(player.MapName); m != nil && m.Flag.DUEL && m.Dueling {
+		player.DuelMapName = m.MapName
+		return m.MapName, true
+	}
+	if partner := player.DuelCreat; partner != nil {
+		if partner.DuelMapName != "" {
+			if m := getMap(partner.DuelMapName); m != nil && m.Flag.DUEL && m.Dueling {
+				player.DuelMapName = m.MapName
+				return m.MapName, true
+			}
+		}
+		if m := getMap(partner.MapName); m != nil && m.Flag.DUEL && m.Dueling {
+			player.DuelMapName = m.MapName
+			return m.MapName, true
+		}
+	}
+	if MapMgr == nil {
+		return "", false
+	}
+	m := MapMgr.GetDuelMap()
+	if m == nil {
+		return "", false
+	}
+	m.Dueling = true
+	m.DuelTick = time.Now()
+	player.DuelMapName = m.MapName
+	if partner := player.DuelCreat; partner != nil {
+		partner.DuelMapName = m.MapName
+	}
+	return m.MapName, true
+}
+
+func clearDuelMapFor(player *actor.Player, mapName string) {
+	m := getMap(mapName)
+	if m == nil || !m.Flag.DUEL || !m.Dueling {
+		return
+	}
+	m.Dueling = false
+	m.DuelTick = time.Now()
+
+	for _, obj := range m.GetPlayers() {
+		p, ok := obj.(*actor.Player)
+		if !ok || p == nil {
+			continue
+		}
+		p.StartDuel = false
+		p.DuelMapName = ""
+		sess := findSession(p)
+		if sess == nil {
+			continue
+		}
+		if p.PKPoint/100 >= 2 {
+			spaceMovePlayer(sess, p, redHomeMapName(), redHomeX(), redHomeY(), false)
+			continue
+		}
+		hm, hx, hy := playerHomeTarget()
+		spaceMovePlayer(sess, p, hm, hx, hy, false)
+	}
+}
+
+func claimDuelItemsFor(player *actor.Player) bool {
+	if player == nil {
+		return false
+	}
+	items, gold, ok := getDuelEngine().Settle(player.Name)
+	if !ok {
+		return false
+	}
+
+	if gold > 0 {
+		player.Gold += gold
+		if sess := findSession(player); sess != nil {
+			sendGoldChanged(sess, player.Gold)
+		}
+	}
+
+	sess := findSession(player)
+	for _, it := range items {
+		actorItem := actor.ToActorItem(it)
+		if actorItem == nil {
+			continue
+		}
+		if !player.AddItem(actorItem) {
+			drop := &item.ItemDrop{
+				Item:    it,
+				MapName: player.MapName,
+				X:       player.X,
+				Y:       player.Y,
+				OwnerID: player.ID,
+				CanPick: true,
+			}
+			item.DefaultItemManager.AddItem(drop)
+			actor.BroadcastItemShow(drop)
+			continue
+		}
+		if sess != nil {
+			sendItemUpdate(sess, actorItem)
+		}
+	}
+	saveDuelData()
+
+	if sess != nil {
+		sendBagItems(sess, player)
+		sendSystemMessage(sess, "决斗胜利，获得押金与赌注物品")
+	}
+	return true
+}
+
+func sendUpdateChangeItemFor(player *actor.Player, bagItem *actor.TItem) {
+	sess := findSession(player)
+	if sess == nil || bagItem == nil {
+		return
+	}
+	data := clientItemBody(bagItem)
+	if data == nil {
+		return
+	}
+	sendPacketWithSeries(sess, protocol.SM_SENDCHANGEITEM_OK, 0, 0, 1, data)
+}
+
+func sendChangeItemFailFor(player *actor.Player) {
+	if sess := findSession(player); sess != nil {
+		sendMessage(sess, protocol.SM_SENDCHANGEITEM_FAIL, 0, 0, 0, 0)
+	}
 }
 
 func handleDuelCancel(sess *network.GateSession, sd *SessionData) {
@@ -420,6 +604,7 @@ func resetDuelState(player *actor.Player) {
 	player.DuelGold = 0
 	player.DuelOK = false
 	player.DuelLastTick = time.Now()
+	player.DuelMapName = ""
 }
 
 // duelDefeat 在玩家死亡时结算决斗：胜者获得双方押金与全部赌注物品。
@@ -432,9 +617,6 @@ func duelDefeat(loser, winner *actor.Player) bool {
 		return false
 	}
 
-	triggerDuelDefeat(loser)
-	triggerDuelVictory(winner)
-
 	if !getDuelEngine().Defeat(loser.Name, winner.Name) {
 		resetDuelState(loser)
 		resetDuelState(winner)
@@ -442,21 +624,25 @@ func duelDefeat(loser, winner *actor.Player) bool {
 	}
 	saveDuelData()
 
-	items, gold, ok := getDuelEngine().Settle(winner.Name)
-	if ok {
-		winner.Gold += gold
-		for _, it := range items {
-			if actorItem := actor.ToActorItem(it); actorItem != nil {
-				winner.AddItem(actorItem)
-			}
-		}
+	duelMapName := loser.DuelMapName
+	if duelMapName == "" {
+		duelMapName = winner.DuelMapName
+	}
+	triggerDuelVictory(winner)
+	triggerDuelDefeat(loser)
+	if !claimDuelItemsFor(winner) {
 		if sess := findSession(winner); sess != nil {
-			sendGoldChanged(sess, winner.Gold)
-			sendBagItems(sess, winner)
 			sendSystemMessage(sess, "决斗胜利，获得押金与赌注物品")
 		}
-		if sess := findSession(loser); sess != nil {
-			sendSystemMessage(sess, "决斗失败")
+	}
+	if sess := findSession(loser); sess != nil {
+		sendSystemMessage(sess, "决斗失败")
+	}
+
+	if duelMapName != "" {
+		if m := getMap(duelMapName); m != nil && m.Flag.DUEL && m.Dueling {
+			m.Dueling = false
+			m.DuelTick = time.Now()
 		}
 	}
 

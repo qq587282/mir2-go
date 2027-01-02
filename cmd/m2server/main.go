@@ -1402,6 +1402,7 @@ func handleWalk(sess *network.GateSession, sd *SessionData, x, y, dir uint16) {
 	sd.Player.SetY(yi)
 	sd.Player.SetDirection(byte(dir & 0x07))
 	broadcastActorAction(sd.Player, protocol.SM_WALK, x, y, dir&0x07, sd.Player.ID)
+	syncPlayerView(sess, sd.Player, false)
 }
 
 func handleRun(sess *network.GateSession, sd *SessionData, x, y, dir uint16) {
@@ -1425,6 +1426,7 @@ func handleRun(sess *network.GateSession, sd *SessionData, x, y, dir uint16) {
 	sd.Player.SetY(yi)
 	sd.Player.SetDirection(byte(dir & 0x07))
 	broadcastActorAction(sd.Player, protocol.SM_RUN, x, y, dir&0x07, sd.Player.ID)
+	syncPlayerView(sess, sd.Player, false)
 }
 
 func handlePickUp(sess *network.GateSession, sd *SessionData, param, tag uint16) {

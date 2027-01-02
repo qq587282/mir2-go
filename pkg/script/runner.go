@@ -3,6 +3,7 @@ package script
 import (
 	"fmt"
 	"math/rand"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -272,6 +273,36 @@ func (se *ScriptEngine) runWithContext(script *Script, ctx *Context, start int) 
 
 		case "MAPMOVE":
 			se.doMapMoveCtx(line.Params, ctx)
+
+		case "MOV":
+			se.doMov(line.Params, ctx)
+
+		case "MOVR":
+			se.doMovR(line.Params, ctx)
+
+		case "INC":
+			se.doIncDec(line.Params, ctx, 1)
+
+		case "DEC":
+			se.doIncDec(line.Params, ctx, -1)
+
+		case "GETDUELMAP":
+			se.doGetDuelMap(line.Params, ctx)
+
+		case "CLEARDUELMAP":
+			se.doClearDuelMap(line.Params, ctx)
+
+		case "GETDUELITEMS":
+			se.doGetDuelItems(ctx)
+
+		case "CHANGEITEMNEWADDVALUE":
+			se.doChangeItemNewAddValue(line.Params, ctx)
+
+		case "CHANGEITEMS":
+			se.doChangeItemsAction(line.Params, ctx)
+
+		case "LOCK", "UNLOCK":
+			// 地图事件锁在 Go 服务端中暂未启用
 
 		case "SENDMSG":
 			se.doSendMsg(line.Params, ctx)
@@ -987,6 +1018,9 @@ func (se *ScriptEngine) evalCondition(cond Condition, ctx *Context) bool {
 	case "CMPVAR":
 		return compareCtxVariable(cond.Params, ctx)
 
+	case "GETDUELMAP":
+		return resolveDuelMapVar(cond.Params, player, ctx)
+
 	case "CHECKGUILDMEMBER":
 		if player == nil {
 			return false
@@ -1052,7 +1086,7 @@ func compareCtxVariable(params []string, ctx *Context) bool {
 		return false
 	}
 
-	name := params[0]
+	name := ctxVarName(params[0])
 	actual, err := strconv.ParseInt(ctx.Variables[name], 10, 64)
 	if err != nil {
 		actual = 0
@@ -1594,27 +1628,91 @@ func (se *ScriptEngine) doMapMoveCtx(params []string, ctx *Context) {
 		return
 	}
 
-	x, errX := strconv.Atoi(params[1])
-	y, errY := strconv.Atoi(params[2])
-	if errX != nil || errY != nil {
+	mapName := strings.TrimSpace(substituteVariables(params[0], ctx))
+	if val, ok := ctx.Variables[strings.ToUpper(mapName)]; ok && strings.TrimSpace(val) != "" {
+		mapName = strings.TrimSpace(val)
+	}
+	x, errX := strconv.Atoi(strings.TrimSpace(substituteVariables(params[1], ctx)))
+	y, errY := strconv.Atoi(strings.TrimSpace(substituteVariables(params[2], ctx)))
+	if errX != nil || errY != nil || mapName == "" {
 		return
 	}
 
 	if actor.OnMapMove != nil {
-		actor.OnMapMove(ctx.Player, params[0], x, y)
+		actor.OnMapMove(ctx.Player, mapName, x, y)
 		return
 	}
 
-	ctx.Player.MapName = params[0]
+	ctx.Player.MapName = mapName
 	ctx.Player.X = x
 	ctx.Player.Y = y
+}
+
+func ctxVarName(name string) string {
+	name = strings.TrimSpace(name)
+	if strings.HasPrefix(name, "$") {
+		name = strings.TrimPrefix(name, "$")
+	}
+	return strings.ToUpper(name)
+}
+
+func (se *ScriptEngine) doMov(params []string, ctx *Context) {
+	if ctx == nil || len(params) < 2 {
+		return
+	}
+	name := ctxVarName(params[0])
+	if name == "" {
+		return
+	}
+	value := substituteVariables(strings.Join(params[1:], " "), ctx)
+	if v, ok := ctx.Variables[ctxVarName(value)]; ok && value != "" {
+		value = v
+	}
+	ctx.Variables[name] = value
+}
+
+func (se *ScriptEngine) doMovR(params []string, ctx *Context) {
+	if ctx == nil || len(params) < 2 {
+		return
+	}
+	name := ctxVarName(params[0])
+	if name == "" {
+		return
+	}
+	max := atoiDefault(substituteVariables(params[1], ctx), 0)
+	if max <= 0 {
+		ctx.Variables[name] = "0"
+		return
+	}
+	ctx.Variables[name] = strconv.Itoa(randInt(max))
+}
+
+func (se *ScriptEngine) doIncDec(params []string, ctx *Context, sign int) {
+	if ctx == nil || len(params) < 1 {
+		return
+	}
+	name := ctxVarName(params[0])
+	if name == "" {
+		return
+	}
+	delta := 1
+	if len(params) > 1 {
+		delta = atoiDefault(substituteVariables(params[1], ctx), 1)
+	}
+	current := atoiDefault(ctx.Variables[name], 0)
+	ctx.Variables[name] = strconv.Itoa(current + sign*delta)
 }
 
 func (se *ScriptEngine) doSetVar(params []string, ctx *Context) {
 	if ctx == nil || len(params) < 2 {
 		return
 	}
-	ctx.Variables[params[0]] = params[1]
+	name := ctxVarName(params[0])
+	if name == "" {
+		return
+	}
+	value := substituteVariables(strings.Join(params[1:], " "), ctx)
+	ctx.Variables[name] = value
 }
 
 func (se *ScriptEngine) doUpgrade(params []string, ctx *Context) {
@@ -1816,6 +1914,42 @@ func scriptColor(msgType int) byte {
 func substituteVariables(text string, ctx *Context) string {
 	if ctx == nil {
 		return text
+	}
+
+	for {
+		start := strings.Index(text, "<$STR(")
+		if start < 0 {
+			break
+		}
+		rel := strings.Index(text[start+6:], ")>")
+		if rel < 0 {
+			break
+		}
+		name := text[start+6 : start+6+rel]
+		value := ctx.Variables[ctxVarName(name)]
+		text = text[:start] + value + text[start+6+rel+2:]
+	}
+
+	if len(ctx.Variables) > 0 {
+		keys := make([]string, 0, len(ctx.Variables))
+		for key := range ctx.Variables {
+			keys = append(keys, key)
+		}
+		sort.Slice(keys, func(i, j int) bool {
+			if len(keys[i]) == len(keys[j]) {
+				return keys[i] < keys[j]
+			}
+			return len(keys[i]) > len(keys[j])
+		})
+		for _, key := range keys {
+			if key == "" {
+				continue
+			}
+			value := ctx.Variables[key]
+			text = strings.ReplaceAll(text, "<$"+key+">", value)
+			text = strings.ReplaceAll(text, "$"+key, value)
+			text = strings.ReplaceAll(text, "<"+key+">", value)
+		}
 	}
 
 	playerName := ""

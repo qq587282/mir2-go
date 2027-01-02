@@ -88,6 +88,9 @@ type GameMap struct {
 	NOPOSITIONMOVE bool
 
 	Flag TMapFlag
+
+	Dueling  bool
+	DuelTick time.Time
 }
 
 func NewGameMap(name, filename string) *GameMap {
@@ -555,6 +558,20 @@ func (mm *MapManager) GetAllMaps() []*GameMap {
 		result = append(result, m)
 	}
 	return result
+}
+
+// GetDuelMap 返回当前空闲的决斗地图（MapInfo 带 DUEL 标记且未进行决斗）。
+func (mm *MapManager) GetDuelMap() *GameMap {
+	var best *GameMap
+	for _, m := range mm.GetAllMaps() {
+		if m == nil || !m.Flag.DUEL || m.Dueling {
+			continue
+		}
+		if best == nil || m.MapName < best.MapName {
+			best = m
+		}
+	}
+	return best
 }
 
 var defaultMapManager *MapManager

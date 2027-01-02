@@ -555,7 +555,8 @@ func spaceMovePlayer(sess *network.GateSession, player *actor.Player, mapName st
 		x, y = nx, ny
 	}
 
-	if oldMap := MapMgr.GetMap(player.MapName); oldMap != nil {
+	oldMapName, oldX, oldY := player.MapName, player.X, player.Y
+	if oldMap := MapMgr.GetMap(oldMapName); oldMap != nil {
 		oldMap.DelPlayer(player.ID)
 	}
 
@@ -564,11 +565,28 @@ func spaceMovePlayer(sess *network.GateSession, player *actor.Player, mapName st
 	player.SetY(y)
 	m.AddPlayer(player)
 
-	msg := &protocol.TDefaultMessage{Ident: protocol.RM_CHANGEMAP}
-	data := append(msg.Pack(), encodeTextBody(mapName)...)
-	sess.Send(network.EncodePacket(data))
+	disappear := &protocol.TDefaultMessage{Ident: protocol.SM_DISAPPEAR, Recog: player.ID}
+	broadcastToMap(oldMapName, oldX, oldY, actorViewRange, disappear.Pack())
+	broadcastToMap(mapName, x, y, actorViewRange, buildPlayerAppearPacket(player))
+	broadcastToMap(mapName, x, y, actorViewRange, buildUserNamePacket(player.ID, player.Name, 0))
 
-	broadcastMessage(player, protocol.RM_SPACEMOVE_SHOW, uint16(player.Direction), uint16(x), uint16(y), player.ID)
+	if sess != nil {
+		darkness := uint16(0)
+		if m.DARK {
+			darkness = 1
+		}
+		msg := &protocol.TDefaultMessage{
+			Recog:  player.ID,
+			Ident:  protocol.SM_CHANGEMAP,
+			Param:  uint16(x),
+			Tag:    uint16(y),
+			Series: darkness,
+		}
+		data := append(msg.Pack(), encodeTextBody(mapName)...)
+		sess.Send(network.EncodePacket(data))
+		sendMapObjects(sess, player)
+		sendHealth(sess, player)
+	}
 	return true
 }
 

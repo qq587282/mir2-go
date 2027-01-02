@@ -223,6 +223,7 @@ type Player struct {
 	Dueling        bool
 	StartDuel      bool
 	DuelLastTick   time.Time
+	DuelMapName    string
 
 	StoreItems    []*TStoreItem
 	Store         bool
@@ -250,6 +251,9 @@ type Player struct {
 	RememberItemIndex int32
 	RememberItemName  string
 
+	UpgradeItemIndex int32
+	UpgradeItemName  string
+
 	GamePoint   int32
 	GameGold    int32
 	CreditPoint int32
@@ -266,6 +270,10 @@ type Player struct {
 	LastMagicID    uint16
 	SeriesSpell    bool
 	SeriesNextTick time.Time
+
+	VisibleActors map[int32]struct{}
+	VisibleItems  map[int32]struct{}
+	VisibleDoors  map[uint32]struct{}
 
 	Items []*item.TUserItem
 }

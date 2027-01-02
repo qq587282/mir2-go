@@ -180,6 +180,9 @@ var scriptCommands = map[string]bool{
 	"ADDBATCH": true, "BATCHMOVE": true, "BATCHDELAY": true,
 	"DAYTIME": true, "DAYOFWEEK": true, "ISADMIN": true,
 	"GOHOME": true, "CHECKDURAEVA": true,
+	"MOV": true, "MOVR": true, "INC": true, "DEC": true,
+	"GETDUELMAP": true, "CLEARDUELMAP": true, "GETDUELITEMS": true,
+	"CHANGEITEMS": true, "CHANGEITEMNEWADDVALUE": true, "LOCK": true, "UNLOCK": true,
 }
 
 func isScriptCommand(line string) bool {
@@ -506,7 +509,7 @@ func isConditionLine(line string) bool {
 	if first == "and" || first == "or" {
 		return true
 	}
-	return strings.HasPrefix(first, "check") || strings.HasPrefix(first, "random")
+	return strings.HasPrefix(first, "check") || strings.HasPrefix(first, "random") || first == "getduelmap"
 }
 
 func (se *ScriptEngine) parseConditions(condStr string) []Condition {

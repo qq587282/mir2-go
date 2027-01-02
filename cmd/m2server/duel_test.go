@@ -9,6 +9,7 @@ import (
 	"github.com/mir2go/mir2/pkg/game/actor"
 	"github.com/mir2go/mir2/pkg/game/duel"
 	"github.com/mir2go/mir2/pkg/game/item"
+	gamemap "github.com/mir2go/mir2/pkg/game/map"
 	"github.com/mir2go/mir2/pkg/protocol"
 )
 
@@ -22,6 +23,16 @@ func setupDuelTest(t *testing.T) (*duel.Engine, *actor.Player, *actor.Player, *S
 	prevEngine := duelEngine
 	duelEngine = duel.NewEngine(t.TempDir())
 	t.Cleanup(func() { duelEngine = prevEngine })
+	initDuelScriptHooks()
+
+	prevMap := MapMgr
+	MapMgr = gamemap.NewMapManager()
+	duelMap, err := MapMgr.LoadMap("duel_test_map", "")
+	if err != nil {
+		t.Fatalf("load duel map: %v", err)
+	}
+	duelMap.Flag.DUEL = true
+	t.Cleanup(func() { MapMgr = prevMap })
 
 	prevSessions := Sessions
 	Sessions = make(map[int32]*SessionData)
@@ -230,5 +241,72 @@ func TestDuelTryRejectsBusyPlayer(t *testing.T) {
 
 	if a.Dueling {
 		t.Fatal("duel should not start with a busy target")
+	}
+}
+
+func TestDuelEndCancelsWithoutDuelMap(t *testing.T) {
+	engine, a, b, sdA, sdB := setupDuelTest(t)
+	prevMap := MapMgr
+	MapMgr = gamemap.NewMapManager()
+	t.Cleanup(func() { MapMgr = prevMap })
+
+	handleDuelTry(sdA.Session, sdA, encodeTextBody("duelist_b"))
+	drainSession(t, sdA)
+	drainSession(t, sdB)
+	handleDuelEnd(sdA.Session, sdA)
+	drainSession(t, sdA)
+	handleDuelEnd(sdB.Session, sdB)
+	drainSession(t, sdB)
+
+	if engine.Count() != 0 {
+		t.Fatalf("duel without map should not be recorded, count=%d", engine.Count())
+	}
+	if a.Dueling || b.Dueling || a.StartDuel || b.StartDuel {
+		t.Fatal("duel state should be cleared when no duel map is available")
+	}
+}
+
+func TestDuelMapResolveAndClear(t *testing.T) {
+	_, a, b, _, _ := setupDuelTest(t)
+	initDuelScriptHooks()
+
+	a.DuelCreat = b
+	b.DuelCreat = a
+	a.StartDuel = true
+	b.StartDuel = true
+
+	mapName, ok := resolveDuelMapFor(a)
+	if !ok || mapName != "duel_test_map" {
+		t.Fatalf("resolve duel map = %q ok=%v", mapName, ok)
+	}
+	if a.DuelMapName != mapName || b.DuelMapName != mapName {
+		t.Fatalf("duel map not shared: a=%q b=%q", a.DuelMapName, b.DuelMapName)
+	}
+	dm := MapMgr.GetMap(mapName)
+	if dm == nil || !dm.Dueling {
+		t.Fatal("duel map should be reserved")
+	}
+	second, ok := resolveDuelMapFor(b)
+	if !ok || second != mapName {
+		t.Fatalf("second resolve = %q ok=%v, want %q", second, ok, mapName)
+	}
+
+	if _, err := MapMgr.LoadMap("0", ""); err != nil {
+		t.Fatalf("load home map: %v", err)
+	}
+	a.MapName = mapName
+	b.MapName = mapName
+	dm.AddPlayer(a)
+	dm.AddPlayer(b)
+
+	clearDuelMapFor(a, mapName)
+	if dm.Dueling {
+		t.Fatal("duel map should be released after CLEARDUELMAP")
+	}
+	if a.MapName != "0" || b.MapName != "0" {
+		t.Fatalf("duel players should return home: a=%q b=%q", a.MapName, b.MapName)
+	}
+	if a.DuelMapName != "" || b.DuelMapName != "" || a.StartDuel || b.StartDuel {
+		t.Fatal("duel map state should be cleared")
 	}
 }

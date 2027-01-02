@@ -1409,6 +1409,16 @@ mklink /J D:\code\mir2-go\maps "G:\...\Mir200\Map"
 - **仓库脚本**：`SAVEGOLD`/`GETGOLD`/`VIEWGOLD`/`CHECKBANK` 改用角色 `CharID`
 - 新增脚本回归测试覆盖上述分支
 
+## 视野同步 / 决斗地图 / 物品升级脚本 (2027-01-02)
+
+- **视野同步**：登录/换图/传送时重置视野对象；行走、奔跑时按 12 格视野增量发送 `SM_TURN`/`SM_USERNAME` 与 `SM_DISAPPEAR`；地面物品按视野同步 `SM_ITEMSHOW`/`SM_ITEMHIDE`；开启的门随视野同步 `SM_OPENDOOR_OK`/`SM_CLOSEDOOR`
+- **传送修复**：`spaceMovePlayer` 改发 `SM_CHANGEMAP`（不再误发内部 `RM_CHANGEMAP`），并广播旧图消失、新图外观与名称，同步新图对象和血量
+- **决斗地图**：支持 `MapInfo` 的 `DUEL` 地图预约/释放；双方确认前校验空闲地图，无可用地图时按源码提示并取消；确认后触发 `@GotoDuelMap`
+- **决斗脚本命令**：条件/动作 `GETDUELMAP`、动作 `CLEARDUELMAP`（释放地图并传送回城）、`GETDUELITEMS`（胜者领取押金与赌注物品，背包满掉地）
+- **决斗结算**：死亡时先标记 `Defeat` 再触发 `@Victory`/`@Defeat`；脚本未领取奖励时自动结算，避免重复或顺序错误
+- **物品升级脚本**：支持 `CHANGEITEMNEWADDVALUE`、`CHANGEITEMS`、`MOV`/`MOVR`/`INC`/`DEC`、`<$STR(S01)>` 变量替换；`CM_SENDCHANGEITEM` 记录选中物品，动作完成后通过 `SM_SENDCHANGEITEM_OK` 返回更新后的 `TClientItem`
+- 新增视野同步、决斗地图与脚本命令回归测试
+
 ## 许可证
 
 MIT License - 详见 [LICENSE](LICENSE) 文件
