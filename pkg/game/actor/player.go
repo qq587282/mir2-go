@@ -376,12 +376,50 @@ func NewPlayer(id int32, name string) *Player {
 	}
 }
 
-func (p *Player) GetFeature() int32 {
-	feature := int32(p.Gender)
-	feature |= int32(p.Hair) << 8
-	feature |= int32(p.BaseObject.Job) << 16
-	feature |= int32(0) << 24
+func makeHumanFeature(gender Gender, hair byte, items *TUseItems) int32 {
+	dress := 0
+	weapon := 0
+	if items != nil {
+		if items[protocol.U_DRESS].Index > 0 {
+			if attr := item.GetItemByIndex(int(items[protocol.U_DRESS].Index)); attr != nil {
+				dress = int(attr.Shape) * 2
+			}
+		}
+		if items[protocol.U_WEAPON].Index > 0 {
+			if attr := item.GetItemByIndex(int(items[protocol.U_WEAPON].Index)); attr != nil {
+				weapon = int(attr.Shape) * 2
+			}
+		}
+	}
+	dress += int(gender)
+	weapon += int(gender)
+
+	hairIndex := 0
+	if items != nil && items[protocol.U_HELMET].Index > 0 {
+		if attr := item.GetItemByIndex(int(items[protocol.U_HELMET].Index)); attr != nil {
+			switch attr.Shape {
+			case 1:
+				hairIndex = 4
+			case 2:
+				hairIndex = 5
+			}
+		}
+	}
+	if hairIndex == 0 {
+		hairIndex = int(hair)*2 + int(gender)
+	} else {
+		hairIndex = hairIndex*2 + int(gender)
+	}
+
+	feature := int32(0)
+	feature |= int32(weapon&0xFF) << 8
+	feature |= int32(hairIndex&0xFF) << 16
+	feature |= int32(dress&0xFF) << 24
 	return feature
+}
+
+func (p *Player) GetFeature() int32 {
+	return makeHumanFeature(p.Gender, p.Hair, &p.UseItems)
 }
 
 func (p *Player) GetCharDesc() *protocol.TCharDesc {

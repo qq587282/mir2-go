@@ -18,6 +18,7 @@ import (
 type MonsterTemplate struct {
 	Name        string
 	Race        byte
+	RaceImg     byte
 	Appr        uint16
 	Level       int32
 	HP          int32
@@ -130,6 +131,7 @@ func (db *MonsterTemplateDB) LoadFromFile(path string) error {
 		templates[name] = &MonsterTemplate{
 			Name:        name,
 			Race:        byte(atoiDefault(row["race"], int(RACE_MONSTER))),
+			RaceImg:     byte(atoiDefault(row["raceimg"], 0)),
 			Appr:        uint16(atoiDefault(row["appr"], 0)),
 			Level:       int32(atoiDefault(row["lvl"], 1)),
 			HP:          int32(atoiDefault(row["hp"], 100)),
@@ -465,13 +467,14 @@ func NewMonsterFromTemplate(name string) *TMonster {
 		}
 	}
 	mon.RaceServer = tpl.Race
+	mon.RaceImg = tpl.RaceImg
 	mon.MonsterType = RACE_MONSTER
 
 	return mon
 }
 
 func (m *TMonster) GetFeature() int32 {
-	return int32(uint32(m.Appr)<<16) | int32(m.RaceServer)
+	return int32(uint32(m.Appr)<<16) | int32(m.RaceImg)
 }
 
 func (m *TMonster) GetCharDesc() *protocol.TCharDesc {

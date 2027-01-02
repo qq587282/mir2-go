@@ -252,7 +252,7 @@ func (h *Hero) moveTo(x, y int) {
 		h.X = nx
 		h.Y = ny
 		h.Direction = byte(dir)
-		h.BroadcastRun(nx, ny, byte(dir))
+		h.BroadcastWalk(nx, ny, byte(dir))
 	}
 
 	h.WalkTick = time.Now()
@@ -269,7 +269,7 @@ func (h *Hero) attack(target Actor) {
 		damage = 1
 	}
 
-	h.BroadcastHit(target.GetX(), target.GetY(), h.Direction)
+	h.BroadcastHit(h.X, h.Y, h.Direction)
 
 	switch t := target.(type) {
 	case *TMonster:
@@ -342,11 +342,7 @@ func (h *Hero) AddAngryValue(value int32) {
 }
 
 func (h *Hero) GetFeature() int32 {
-	feature := int32(h.HeroGender)
-	feature |= int32(h.Hair) << 8
-	feature |= int32(h.HeroJob) << 16
-	feature |= 0x02000000
-	return feature
+	return makeHumanFeature(h.HeroGender, h.Hair, &h.UseItems)
 }
 
 func (h *Hero) GetCharDesc() *protocol.TCharDesc {

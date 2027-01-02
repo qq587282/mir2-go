@@ -1438,6 +1438,19 @@ mklink /J D:\code\mir2-go\maps "G:\...\Mir200\Map"
 - **GM 命令**：新增 `@Realive [玩家]`，可复活指定玩家并同步血量
 - 新增 `pkg/script/script_extra_test.go` 覆盖新增条件/动作与传送
 
+## 怪物移动与显示修复 (2027-01-02)
+
+- **怪物外观**：读取 `Monster.txt` 的 `RaceImg` 列，`GetFeature` 低字节改为 `RaceImg`（原误用 AI `Race`），高字为 `Appr`；怪物不再使用错误的动作族/精灵帧
+- **NPC 外观**：NPC `GetFeature` 低字节改为 `RCC_MERCHANT`（`RC_ANIMAL=50`），高字为 `Appr`，客户端使用 NPC 专用渲染
+- **角色外观**：玩家与英雄 `GetFeature` 按源码 `MakeHumanFeature(0, dress, weapon, hair)` 组合（含装备 `Shape*2`、性别、头盔发型），修正衣服/武器/发型显示
+- **怪物移动**：
+  - 怪物单步移动改用 `SM_WALK`（客户端怪物基类 `CalcActorFrame` 不支持 `SM_RUN`，避免动作卡死/位移错位）
+  - 广播范围改为 12 格（原误用怪物 AI 视野 6 格，7~12 格玩家看不到移动）
+  - 实现 `WalkSpeed` 移动间隔与 `WalkStep`/`WalkWait` 停步等待，追踪时遇障尝试相邻方向
+  - 攻击 `SM_HIT` 参数改为怪物自身坐标（原误传目标坐标导致客户端瞬移）
+- **英雄移动**：同步改为单步 `SM_WALK` 与自身攻击坐标
+- 新增 `pkg/game/actor/monster_display_test.go`、`pkg/game/npc/npc_test.go` 回归测试
+
 ## 许可证
 
 MIT License - 详见 [LICENSE](LICENSE) 文件

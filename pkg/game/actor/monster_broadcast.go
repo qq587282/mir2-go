@@ -47,7 +47,7 @@ func (m *TMonster) broadcast(ident uint16, param, tag, series uint16, body []byt
 	data := make([]byte, 0, protocol.SizeDefaultMessage+len(body))
 	data = append(data, msg.Pack()...)
 	data = append(data, body...)
-	SendPacketToMap(m.MapName, m.X, m.Y, m.viewRange(), data)
+	SendPacketToMap(m.MapName, m.X, m.Y, defaultViewRange, data)
 }
 
 func (m *TMonster) BroadcastAppear() {
@@ -103,7 +103,7 @@ func (m *TMonster) broadcastStruck(ident uint16, recog int32, damage, hp, mp, ma
 	data := make([]byte, 0, protocol.SizeDefaultMessage+len(body))
 	data = append(data, msg.Pack()...)
 	data = append(data, body...)
-	SendPacketToMap(m.MapName, m.X, m.Y, m.viewRange(), data)
+	SendPacketToMap(m.MapName, m.X, m.Y, defaultViewRange, data)
 }
 
 func (m *TMonster) BroadcastDeath() {
@@ -125,7 +125,7 @@ func (m *TMonster) BroadcastSpell(skillID uint16, x, y int) {
 	data := make([]byte, 0, protocol.SizeDefaultMessage+4)
 	data = append(data, msg.Pack()...)
 	data = append(data, []byte(strconv.Itoa(int(skillID)))...)
-	SendPacketToMap(m.MapName, m.X, m.Y, m.viewRange(), data)
+	SendPacketToMap(m.MapName, m.X, m.Y, defaultViewRange, data)
 }
 
 func (m *TMonster) BroadcastDisappear() {
@@ -148,11 +148,15 @@ func (h *Hero) broadcast(ident uint16, param, tag, series uint16, body []byte) {
 	data := make([]byte, 0, protocol.SizeDefaultMessage+len(body))
 	data = append(data, msg.Pack()...)
 	data = append(data, body...)
-	SendPacketToMap(h.MapName, h.X, h.Y, h.viewRange(), data)
+	SendPacketToMap(h.MapName, h.X, h.Y, defaultViewRange, data)
 }
 
 func (h *Hero) BroadcastAppear() {
 	h.broadcast(protocol.SM_TURN, uint16(h.X), uint16(h.Y), uint16(h.Direction), encodeCharDesc(h.GetCharDesc()))
+}
+
+func (h *Hero) BroadcastWalk(x, y int, dir byte) {
+	h.broadcast(protocol.SM_WALK, uint16(x), uint16(y), uint16(dir), encodeCharDesc(h.GetCharDesc()))
 }
 
 func (h *Hero) BroadcastRun(x, y int, dir byte) {

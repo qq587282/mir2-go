@@ -1029,3 +1029,13 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
 - `Context` 增加 `NPCID/NPCMap/NPCX/NPCY` 与脚本参数、最近检查物品字段
 - 新增 GM 命令 `@Realive [玩家]` 与 `actor.SendHealthChanged` 同步
 - 新增 `pkg/script/script_extra_test.go` 回归测试
+
+## 60. 怪物移动与显示修复（已完成）
+
+- `MonsterTemplate` 新增 `RaceImg` 字段并解析 `Monster.txt` 的 `RaceImg` 列；`TMonster.GetFeature` 低字节改用 `RaceImg`、高字为 `Appr`
+- NPC `GetFeature` 低字节改为 `RCC_MERCHANT`（`RC_ANIMAL`）
+- 玩家/英雄 `GetFeature` 改为源码 `MakeHumanFeature` 布局（低字节 RaceImg=0、weapon、hair、dress，含装备 Shape 与性别）
+- 怪物移动改用 `SM_WALK` 单步广播（避免客户端怪物基类不支持 `SM_RUN`），广播范围统一 12 格
+- 怪物移动接入 `WalkSpeed`/`WalkStep`/`WalkWait` 节奏，追踪被阻挡时尝试相邻方向
+- 怪物/英雄 `SM_HIT` 使用自身坐标，修复客户端攻击时角色位置跳到目标格
+- 新增 `pkg/game/actor/monster_display_test.go` 与 `pkg/game/npc/npc_test.go` 回归测试

@@ -57,6 +57,7 @@ type TMonster struct {
 
 	MonsterType MonsterRace
 	Appr        uint16
+	RaceImg     byte
 	MonsterName string
 
 	ViewRange   int
@@ -83,11 +84,12 @@ type TMonster struct {
 	AIState AIState
 	AIMode  AIMode
 
-	WalkCount   int
-	WalkTick    time.Time
-	AttackTick  time.Time
-	AIThinkTick time.Time
-	SearchTick  time.Time
+	WalkCount     int
+	WalkTick      time.Time
+	WalkWaitUntil time.Time
+	AttackTick    time.Time
+	AIThinkTick   time.Time
+	SearchTick    time.Time
 
 	TargetID         int32
 	TargetX, TargetY int
@@ -182,6 +184,7 @@ func NewMonster(id int32, name string, appr uint16) *TMonster {
 		},
 		MonsterName:  name,
 		Appr:         appr,
+		RaceImg:      protocol.RC_MONSTER,
 		RunSpeed:     350,
 		AttackRange:  1,
 		AIState:      AI_STATE_IDLE,
@@ -297,14 +300,38 @@ func (m *TMonster) followMaster() bool {
 	return false
 }
 
-func (m *TMonster) AI_Move() {
-	if time.Since(m.WalkTick) < time.Duration(m.WalkSpeed)*time.Millisecond {
-		return
+func (m *TMonster) walkInterval() time.Duration {
+	if m.WalkSpeed <= 0 {
+		return 500 * time.Millisecond
 	}
+	return time.Duration(m.WalkSpeed) * time.Millisecond
+}
 
-	if m.WalkCount >= m.WalkStep {
+func (m *TMonster) canWalkStep(now time.Time) bool {
+	if !m.WalkWaitUntil.IsZero() && now.Before(m.WalkWaitUntil) {
+		return false
+	}
+	return now.Sub(m.WalkTick) >= m.walkInterval()
+}
+
+func (m *TMonster) afterWalkStep(now time.Time) {
+	m.WalkTick = now
+	m.WalkCount++
+	step := m.WalkStep
+	if step < 1 {
+		step = 1
+	}
+	if m.WalkCount >= step {
 		m.WalkCount = 0
-		m.AIState = AI_STATE_IDLE
+		if m.WalkWait > 0 {
+			m.WalkWaitUntil = now.Add(time.Duration(m.WalkWait) * time.Millisecond)
+		}
+	}
+}
+
+func (m *TMonster) AI_Move() {
+	now := time.Now()
+	if !m.canWalkStep(now) {
 		return
 	}
 
@@ -317,15 +344,19 @@ func (m *TMonster) AI_Move() {
 		return
 	}
 
-	if gameMap.CanWalk(nx, ny) {
-		m.X = nx
-		m.Y = ny
-		m.Direction = byte(dir)
-		m.WalkCount++
-		m.BroadcastWalk(nx, ny, byte(dir))
+	if !gameMap.CanWalk(nx, ny) {
+		m.AIState = AI_STATE_IDLE
+		return
 	}
 
-	m.WalkTick = time.Now()
+	m.X = nx
+	m.Y = ny
+	m.Direction = byte(dir)
+	m.BroadcastWalk(nx, ny, byte(dir))
+	m.afterWalkStep(now)
+	if m.WalkCount == 0 {
+		m.AIState = AI_STATE_IDLE
+	}
 }
 
 func (m *TMonster) AI_Trace() {
@@ -553,93 +584,68 @@ func (m *TMonster) SearchTarget() Actor {
 	return nearest
 }
 
-func (m *TMonster) TraceTarget(target Actor) {
-	if time.Since(m.WalkTick) < time.Duration(m.RunSpeed)*time.Millisecond {
-		return
-	}
-
-	dx := target.GetX() - m.X
-	dy := target.GetY() - m.Y
-
-	var dir int
+func directionIndex(dx, dy int) int {
 	if dx == 0 && dy < 0 {
-		dir = 0
-	} else if dx > 0 && dy < 0 {
-		dir = 1
-	} else if dx > 0 && dy == 0 {
-		dir = 2
-	} else if dx > 0 && dy > 0 {
-		dir = 3
-	} else if dx == 0 && dy > 0 {
-		dir = 4
-	} else if dx < 0 && dy > 0 {
-		dir = 5
-	} else if dx < 0 && dy == 0 {
-		dir = 6
-	} else {
-		dir = 7
+		return 0
+	}
+	if dx > 0 && dy < 0 {
+		return 1
+	}
+	if dx > 0 && dy == 0 {
+		return 2
+	}
+	if dx > 0 && dy > 0 {
+		return 3
+	}
+	if dx == 0 && dy > 0 {
+		return 4
+	}
+	if dx < 0 && dy > 0 {
+		return 5
+	}
+	if dx < 0 && dy == 0 {
+		return 6
+	}
+	return 7
+}
+
+func (m *TMonster) stepToward(tx, ty int) bool {
+	now := time.Now()
+	if !m.canWalkStep(now) {
+		return false
 	}
 
-	nx, ny := m.GetNextPos(dir, 1)
-
-	gm := gamemap.GetMapManager()
-	gameMap := gm.GetMap(m.MapName)
+	gameMap := gamemap.GetMapManager().GetMap(m.MapName)
 	if gameMap == nil {
-		return
+		return false
 	}
 
-	if gameMap.CanWalk(nx, ny) {
+	baseDir := directionIndex(tx-m.X, ty-m.Y)
+	moved := false
+	for _, offset := range []int{0, 1, -1, 2, -2} {
+		dir := (baseDir + offset + 8) & 7
+		nx, ny := m.GetNextPos(dir, 1)
+		if !gameMap.CanWalk(nx, ny) {
+			continue
+		}
 		m.X = nx
 		m.Y = ny
 		m.Direction = byte(dir)
-		m.BroadcastRun(nx, ny, byte(dir))
+		m.BroadcastWalk(nx, ny, byte(dir))
+		moved = true
+		break
 	}
 
-	m.WalkTick = time.Now()
+	m.afterWalkStep(now)
+	return moved
+}
+
+func (m *TMonster) TraceTarget(target Actor) {
+	m.stepToward(target.GetX(), target.GetY())
 }
 
 func (m *TMonster) TraceToHome() {
-	if time.Since(m.WalkTick) < time.Duration(m.RunSpeed)*time.Millisecond {
-		return
-	}
-
-	dx := m.HomeX - m.X
-	dy := m.HomeY - m.Y
-
-	var dir int
-	if dx == 0 && dy < 0 {
-		dir = 0
-	} else if dx > 0 && dy < 0 {
-		dir = 1
-	} else if dx > 0 && dy == 0 {
-		dir = 2
-	} else if dx > 0 && dy > 0 {
-		dir = 3
-	} else if dx == 0 && dy > 0 {
-		dir = 4
-	} else if dx < 0 && dy > 0 {
-		dir = 5
-	} else if dx < 0 && dy == 0 {
-		dir = 6
-	} else {
-		dir = 7
-	}
-
-	nx, ny := m.GetNextPos(dir, 1)
-
-	gm := gamemap.GetMapManager()
-	gameMap := gm.GetMap(m.MapName)
-	if gameMap == nil {
-		return
-	}
-
-	if gameMap.CanWalk(nx, ny) {
-		m.X = nx
-		m.Y = ny
-		m.BroadcastWalk(nx, ny, byte(dir))
-	}
-
-	m.WalkTick = time.Now()
+	m.stepToward(m.HomeX, m.HomeY)
 }
 
 func (m *TMonster) Attack(target Actor) {
@@ -655,7 +661,7 @@ func (m *TMonster) Attack(target Actor) {
 		damage = 1
 	}
 
-	m.BroadcastHit(target.GetX(), target.GetY(), m.Direction)
+	m.BroadcastHit(m.X, m.Y, m.Direction)
 
 	switch t := target.(type) {
 	case *Player:

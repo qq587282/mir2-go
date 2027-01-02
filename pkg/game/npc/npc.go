@@ -71,7 +71,7 @@ func (n *TNormNpc) ProcessCheckTime() {
 }
 
 func (n *TNormNpc) GetFeature() int32 {
-	return int32(uint32(n.Appr)<<16) | int32(n.RaceServer)
+	return int32(uint32(n.Appr)<<16) | int32(protocol.RC_ANIMAL)
 }
 
 // GetCharDesc 构造 NPC 外观描述（客户端用 SM_TURN 显示）。

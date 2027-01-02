@@ -43,8 +43,8 @@ func TestMonsterFeature(t *testing.T) {
 	}
 
 	feature := mon.GetFeature()
-	if byte(feature) != mon.RaceServer {
-		t.Errorf("expected race byte %d, got %d", mon.RaceServer, byte(feature))
+	if byte(feature) != mon.RaceImg {
+		t.Errorf("expected raceimg byte %d, got %d", mon.RaceImg, byte(feature))
 	}
 	if uint16(uint32(feature)>>16) != mon.Appr {
 		t.Errorf("expected appr %d, got %d", mon.Appr, uint16(uint32(feature)>>16))
