@@ -1039,3 +1039,11 @@ BenchmarkMonsterSearchTarget-16     320 B/op    1 allocs/op
 - 怪物移动接入 `WalkSpeed`/`WalkStep`/`WalkWait` 节奏，追踪被阻挡时尝试相邻方向
 - 怪物/英雄 `SM_HIT` 使用自身坐标，修复客户端攻击时角色位置跳到目标格
 - 新增 `pkg/game/actor/monster_display_test.go` 与 `pkg/game/npc/npc_test.go` 回归测试
+
+## 61. 复活黑屏与守卫 AI 修复（已完成）
+
+- `respawnDeadPlayers` 的 `SM_NEWMAP` 补齐坐标与地图名 body，并补发 `sendMapInfo`，修复复活后客户端地图黑屏
+- `NewMonsterFromTemplate` 对 `Race=11/112` 模板启用 `AI_MODE_GUARD`，包括 MonGen 刷出的 ArcherGuard；守卫不随机游走且只攻击 PK 玩家
+- 城堡守卫与弓箭手启用 `AI_MODE_GUARD`
+- `Distance` 改为 Chebyshev 距离，与源码 8 方向相邻攻击判定一致，修复怪物斜向相邻时踩到玩家格子
+- 新增 `cmd/m2server/respawn_test.go` 及守卫 AI/斜向攻击回归测试

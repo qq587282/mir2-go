@@ -47,6 +47,70 @@ func TestMonsterTemplateRaceImgDrivesFeature(t *testing.T) {
 	}
 }
 
+func TestGuardRacesUseGuardAI(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "Monster.txt")
+	content := "Name,Race,RaceImg,Appr,Lvl,HP,WalkSpd,WalkStep,WalkWait,AttackSpd\n" +
+		"TestGuard,11,12,0,99,9999,500,1,0,4000\n" +
+		"TestArcherGuard,112,45,71,99,5000,500,1,0,1200\n" +
+		"TestNormalMonster,80,19,214,10,100,800,1,0,1800\n"
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	db := DefaultMonsterTemplateDB
+	prev := db.Templates
+	t.Cleanup(func() {
+		db.Mutex.Lock()
+		db.Templates = prev
+		db.Mutex.Unlock()
+	})
+	if err := db.LoadFromFile(path); err != nil {
+		t.Fatalf("load: %v", err)
+	}
+
+	if mon := NewMonsterFromTemplate("TestGuard"); mon == nil || mon.AIMode != AI_MODE_GUARD {
+		t.Fatalf("guard template should use guard AI: %+v", mon)
+	}
+	if mon := NewMonsterFromTemplate("TestArcherGuard"); mon == nil || mon.AIMode != AI_MODE_GUARD {
+		t.Fatalf("archer guard template should use guard AI: %+v", mon)
+	}
+	if mon := NewMonsterFromTemplate("TestNormalMonster"); mon == nil || mon.AIMode != AI_MODE_NORMAL {
+		t.Fatalf("normal template should not use guard AI: %+v", mon)
+	}
+}
+
+func TestDiagonalAdjacentMonsterAttacksWithoutStepping(t *testing.T) {
+	if _, err := gamemap.GetMapManager().LoadMap("0", "nonexistent.map"); err != nil {
+		t.Fatalf("load map: %v", err)
+	}
+
+	mon := NewMonster(10084, "diag-attacker", 12)
+	mon.MapName = "0"
+	mon.X = 30
+	mon.Y = 40
+	mon.WalkSpeed = 1
+	mon.WalkTick = time.Now().Add(-time.Second)
+
+	player := NewPlayer(10085, "diag-victim")
+	player.MapName = "0"
+	player.X = 31
+	player.Y = 41
+	player.HP = 100
+	player.MaxHP = 100
+	GetPlayerManager().AddPlayer(player)
+	defer GetPlayerManager().DelPlayer(player.ID)
+
+	mon.TargetID = player.ID
+	mon.AIState = AI_STATE_TRACE
+	mon.AIThinkTick = time.Now().Add(-time.Second)
+	mon.Think()
+
+	if mon.X != 30 || mon.Y != 40 {
+		t.Fatalf("monster stepped onto diagonal target cell: %d,%d", mon.X, mon.Y)
+	}
+}
+
 func TestMonsterTraceUsesWalkPacketAndSingleStep(t *testing.T) {
 	if _, err := gamemap.GetMapManager().LoadMap("0", "nonexistent.map"); err != nil {
 		t.Fatalf("load map: %v", err)

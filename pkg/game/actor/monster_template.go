@@ -469,6 +469,9 @@ func NewMonsterFromTemplate(name string) *TMonster {
 	mon.RaceServer = tpl.Race
 	mon.RaceImg = tpl.RaceImg
 	mon.MonsterType = RACE_MONSTER
+	if tpl.Race == protocol.RC_GUARD || tpl.Race == protocol.RC_ARCHERGUARD {
+		mon.AIMode = AI_MODE_GUARD
+	}
 
 	return mon
 }

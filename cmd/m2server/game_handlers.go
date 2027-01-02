@@ -590,9 +590,18 @@ func respawnDeadPlayers() {
 		}
 
 		if sd.Session != nil {
-			sendMessage(sd.Session, protocol.SM_NEWMAP, 0, 0, 0, player.ID)
+			newMapMsg := &protocol.TDefaultMessage{
+				Ident:  protocol.SM_NEWMAP,
+				Recog:  player.ID,
+				Param:  uint16(player.X),
+				Tag:    uint16(player.Y),
+				Series: 0,
+			}
+			newMapData := append(newMapMsg.Pack(), encodeTextBody(player.MapName)...)
+			sd.Session.Send(network.EncodePacket(newMapData))
 			sendCharBaseInfo(sd.Session, player)
 			sendHealth(sd.Session, player)
+			sendMapInfo(sd.Session, player)
 			sendMapObjects(sd.Session, player)
 		}
 	}

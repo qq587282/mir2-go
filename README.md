@@ -1451,6 +1451,13 @@ mklink /J D:\code\mir2-go\maps "G:\...\Mir200\Map"
 - **英雄移动**：同步改为单步 `SM_WALK` 与自身攻击坐标
 - 新增 `pkg/game/actor/monster_display_test.go`、`pkg/game/npc/npc_test.go` 回归测试
 
+## 复活黑屏与守卫 AI 修复 (2027-01-02)
+
+- **复活黑屏**：`respawnDeadPlayers` 之前发送无地图名 body 的 `SM_NEWMAP`，客户端 `Map.LoadMap("")` 导致黑屏；现在补齐 `SM_NEWMAP` 的坐标与地图名 body，并补发地图信息与视野对象
+- **守卫 AI**：`Monster.txt` 中 `Race=11`（Guard）与 `Race=112`（ArcherGuard）的模板（含 MonGen 刷出的 ArcherGuard）自动使用 `AI_MODE_GUARD`，只攻击 PK 玩家，不再秒杀出生点新手；守卫不再随机游走
+- **攻击距离**：`Distance` 改为 Chebyshev 距离（与源码 `GetAttackDir` 的 8 方向相邻判定一致），怪物/英雄斜向相邻即可攻击，不再踩到玩家所在格子
+- 新增 `cmd/m2server/respawn_test.go` 与守卫 AI/斜向攻击回归测试
+
 ## 许可证
 
 MIT License - 详见 [LICENSE](LICENSE) 文件

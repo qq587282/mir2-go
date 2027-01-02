@@ -37,6 +37,7 @@ func (d *CastleDefense) SpawnCastleDefenders() int {
 		mon.ViewRange = viewRange
 		mon.AttackRange = 1
 		mon.RaceServer = race
+		mon.AIMode = actor.AI_MODE_GUARD
 		mon.DC = 10
 		mon.MaxDC = 10
 		mon.Exp = 50

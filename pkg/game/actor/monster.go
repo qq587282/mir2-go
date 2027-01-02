@@ -269,7 +269,7 @@ func (m *TMonster) AI_Idle() {
 		return
 	}
 
-	if rand.Intn(100) < 30 {
+	if m.AIMode != AI_MODE_GUARD && rand.Intn(100) < 30 {
 		m.AIState = AI_STATE_MOVE
 	}
 }
@@ -986,7 +986,10 @@ func Distance(x1, y1, x2, y2 int) int {
 	if dy < 0 {
 		dy = -dy
 	}
-	return dx + dy
+	if dy > dx {
+		return dy
+	}
+	return dx
 }
 
 type DropTable struct {
