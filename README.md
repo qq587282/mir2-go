@@ -862,7 +862,7 @@ Decoded (31 bytes): ...
   `DateTimeToDouble`/`DoubleToDateTime`、`GetDayCount`、`SetPascalString`/`PascalString`
 - 删除 `cmd/m2server/main.go` 中未使用且存在运算符优先级问题的 `encodeString`
 
-模块移植进度与后续任务见 [PORTING_PLAN.md](PORTING_PLAN.md)。
+模块移植进度与后续任务见 [PORTING_PLAN.md](doc/PORTING_PLAN.md)。
 
 ## 决斗系统 (2026-12-29)
 

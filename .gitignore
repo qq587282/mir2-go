@@ -57,7 +57,8 @@ GuildBase/
 # Real map files (large binaries, provided separately)
 maps/
 
-# Markdown documents: only README.md and PORTING_PLAN.md are tracked
+# Markdown documents: README.md at root and doc/**/*.md are tracked
 *.md
 !README.md
-!PORTING_PLAN.md
+!doc/
+!doc/**/*.md
